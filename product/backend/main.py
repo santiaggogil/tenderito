@@ -5,6 +5,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import settings
 from app.api.health import router as health_router
 from app.api.telegram import router as telegram_router
+from app.api.tiendas import router as tiendas_router
 from app.core.exceptions import BaseAppException, app_exception_handler, validation_exception_handler, http_exception_handler
 from app.bot import bot_app
 from telegram import BotCommand
@@ -37,6 +38,7 @@ app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.include_router(health_router)
 app.include_router(health_router, prefix=settings.API_V1_STR)
 app.include_router(telegram_router, prefix=settings.API_V1_STR)
+app.include_router(tiendas_router, prefix=settings.API_V1_STR)
 
 @app.get("/")
 def root():
