@@ -16,9 +16,16 @@ async def app_exception_handler(request: Request, exc: BaseAppException):
     )
 
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    if isinstance(exc.detail, dict) and "code" in exc.detail and "message" in exc.detail:
+        return JSONResponse(status_code=exc.status_code, content=exc.detail)
+    
+    mapping = {
+        400: "BAD_REQUEST", 401: "UNAUTHORIZED", 403: "FORBIDDEN",
+        404: "NOT_FOUND", 409: "CONFLICT", 422: "VALIDATION_ERROR"
+    }
     return JSONResponse(
         status_code=exc.status_code,
-        content={"code": "HTTP_ERROR", "message": str(exc.detail)}
+        content={"code": mapping.get(exc.status_code, "HTTP_ERROR"), "message": str(exc.detail)}
     )
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError):

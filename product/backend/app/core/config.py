@@ -5,10 +5,10 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Backend Telegram Mini App"
     ENVIRONMENT: str = "development"
     API_V1_STR: str = "/api/v1"
-    BOT_TOKEN: str = Field(..., env="BOT_TOKEN")
-    TELEGRAM_WEBHOOK_SECRET: str = Field(..., env="TELEGRAM_WEBHOOK_SECRET")
+    BOT_TOKEN: str = Field(...)
+    TELEGRAM_WEBHOOK_SECRET: str = Field(...)
     DATABASE_URL: str = "sqlite:///./local.db"
-    MINIAPP_URL: str = Field(..., env="MINIAPP_URL")
+    MINIAPP_URL: str = Field(...)
 
     model_config = SettingsConfigDict(
         env_file=".env",
