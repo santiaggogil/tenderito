@@ -9,9 +9,12 @@ from app.api.tiendas import router as tiendas_router
 from app.core.exceptions import BaseAppException, app_exception_handler, validation_exception_handler, http_exception_handler
 from app.bot import bot_app
 from telegram import BotCommand
+from app.db.session import engine, Base
+import app.models
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
     if settings.ENVIRONMENT != "test" and settings.BOT_TOKEN:
         await bot_app.initialize()
         await bot_app.bot.set_my_commands([

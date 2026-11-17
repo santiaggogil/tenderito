@@ -1,3 +1,4 @@
+import logging
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ConversationHandler, MessageHandler, filters, ContextTypes
 from app.core.config import settings
@@ -6,22 +7,27 @@ from app.models.tienda import Tienda, Usuario, RolTienda
 from app.services.tienda_service import registrar_tienda
 from app.schemas.tienda import TiendaCreate
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 (NOMBRE, DIRECCION, TELEFONO, CATEGORIA, CONFIRMAR) = range(5)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db = SessionLocal()
-    user = db.query(Usuario).filter(Usuario.telegram_id == str(update.effective_user.id)).first()
-    tiendas = []
-    if user:
-        tiendas = db.query(Tienda).join(RolTienda).filter(RolTienda.usuario_id == user.id).all()
-    db.close()
-
-    if not tiendas:
-        keyboard = [[InlineKeyboardButton("Registrar tienda", callback_data="reg_start")]]
-        await update.message.reply_text("Bienvenido! No tienes tiendas registradas.", reply_markup=InlineKeyboardMarkup(keyboard))
-    else:
-        keyboard = [[InlineKeyboardButton("Mis tiendas", callback_data="mis_tiendas")], [InlineKeyboardButton("Registrar otra tienda", callback_data="reg_start")]]
-        await update.message.reply_text("Bienvenido! Selecciona una opción:", reply_markup=InlineKeyboardMarkup(keyboard))
+    try:
+        user = db.query(Usuario).filter(Usuario.telegram_id == str(update.effective_user.id)).first()
+        tiendas = []
+        if user:
+            tiendas = db.query(Tienda).join(RolTienda).filter(RolTienda.usuario_id == user.id).all()
+        
+        if not tiendas:
+            keyboard = [[InlineKeyboardButton("Registrar tienda", callback_data="reg_start")]]
+            await update.message.reply_text("Bienvenido! No tienes tiendas registradas.", reply_markup=InlineKeyboardMarkup(keyboard))
+        else:
+            keyboard = [[InlineKeyboardButton("Mis tiendas", callback_data="mis_tiendas")], [InlineKeyboardButton("Registrar otra tienda", callback_data="reg_start")]]
+            await update.message.reply_text("Bienvenido! Selecciona una opción:", reply_markup=InlineKeyboardMarkup(keyboard))
+    finally:
+        db.close()
 
 async def reg_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.callback_query.message.reply_text("Nombre de la tienda:")
@@ -62,6 +68,11 @@ async def reg_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def placeholder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("Disponible próximamente")
 
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.error(f"Exception while handling an update: {context.error}")
+    if update and isinstance(update, Update) and update.effective_message:
+        await update.effective_message.reply_text("Ocurrió un error, intenta de nuevo")
+
 def create_bot_app():
     application = Application.builder().token(settings.BOT_TOKEN).build()
     conv_handler = ConversationHandler(
@@ -73,6 +84,7 @@ def create_bot_app():
     application.add_handler(CommandHandler('catalogo', placeholder))
     application.add_handler(CommandHandler('mis_pedidos', placeholder))
     application.add_handler(conv_handler)
+    application.add_error_handler(error_handler)
     return application
 
 bot_app = create_bot_app()
