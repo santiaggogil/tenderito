@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     API_V1_STR: str = "/api/v1"
     BOT_TOKEN: str = "placeholder_bot_token"
+    TELEGRAM_WEBHOOK_SECRET: str = "supersecret"
     DATABASE_URL: str = "postgresql://user:password@localhost:5432/dbname"
 
     model_config = SettingsConfigDict(
