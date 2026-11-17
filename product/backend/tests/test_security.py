@@ -40,4 +40,4 @@ def test_webhook_valid_secret(client, mock_bot):
         headers={"X-Telegram-Bot-Api-Secret-Token": settings.TELEGRAM_WEBHOOK_SECRET}
     )
     assert response.status_code == 200
-    assert mock_bot.process_update.called
+    mock_bot.process_update.assert_awaited_once()

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint, Float
+from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint, Float, CheckConstraint
 from app.db.session import Base
 
 class Usuario(Base):
@@ -33,6 +33,10 @@ class ZonaEnvio(Base):
     tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
     nombre = Column(String, nullable=False)
     tarifa = Column(Float, nullable=False)
+    __table_args__ = (
+        UniqueConstraint('tienda_id', 'nombre', name='_zona_tienda_nombre_uc'),
+        CheckConstraint('tarifa >= 0', name='_zona_tarifa_no_negativa'),
+    )
 
 class RolTienda(Base):
     __tablename__ = "roles_tienda"

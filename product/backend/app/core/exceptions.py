@@ -33,3 +33,22 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"code": "VALIDATION_ERROR", "message": str(exc.errors())}
     )
+
+def mensaje_error(exc: Exception, por_defecto: str = "Ocurrió un error, intenta de nuevo") -> str:
+    """Texto legible para el usuario final: nunca el diccionario crudo {'code', 'message'}."""
+    if isinstance(exc, BaseAppException):
+        return exc.message
+    detail = getattr(exc, "detail", None)
+    if isinstance(detail, dict) and detail.get("message"):
+        return str(detail["message"])
+    if isinstance(detail, str) and detail:
+        return detail
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        try:
+            msgs = [e.get("msg", "") for e in errors()]
+            if msgs:
+                return "Datos inválidos: " + "; ".join(m for m in msgs if m)
+        except Exception:
+            pass
+    return por_defecto

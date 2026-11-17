@@ -24,6 +24,13 @@ def registrar_tienda(db: Session, data: TiendaCreate, telegram_user: dict) -> Ti
         db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"code": "TIENDA_DUPLICADA", "message": "Ya existe una tienda con ese nombre y dirección"})
 
+def obtener_usuario_id(db: Session, telegram_id) -> int:
+    """Traduce el id de Telegram al id interno de Usuario (el que usan los roles)."""
+    usuario = db.query(Usuario).filter(Usuario.telegram_id == str(telegram_id)).first()
+    if not usuario:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"code": "ACCESS_DENIED", "message": "No tiene permisos"})
+    return usuario.id
+
 def configurar_horarios(db: Session, tienda_id: int, user_id: int, data: HorarioConfig):
     verificar_acceso(db, user_id, tienda_id, "disponibilidad")
     db.query(Horario).filter(Horario.tienda_id == tienda_id).delete()
@@ -44,8 +51,28 @@ def configurar_modalidades(db: Session, tienda_id: int, user_id: int, data: Moda
     tienda.pedido_minimo = data.pedido_minimo
     db.commit()
 
-def registrar_zona(db: Session, tienda_id: int, user_id: int, data: ZonaEnvioCreate):
+def _normalizar_nombre(nombre: str) -> str:
+    return " ".join(nombre.split()).casefold()
+
+def registrar_zona(db: Session, tienda_id: int, user_id: int, data: ZonaEnvioCreate) -> ZonaEnvio:
+    """Zona única por (tienda_id, nombre), sin distinguir mayúsculas ni espacios (AC-094).
+
+    La validación se hace aquí y no solo en la BD: la restricción UNIQUE es sensible a
+    mayúsculas y puede no existir en bases creadas antes de añadirla.
+    """
     verificar_acceso(db, user_id, tienda_id, "disponibilidad")
-    zona = ZonaEnvio(tienda_id=tienda_id, nombre=data.nombre, tarifa=data.tarifa)
-    db.add(zona)
-    db.commit()
+    nombre = data.nombre.strip()
+    if data.tarifa is None or data.tarifa < 0:
+        raise HTTPException(status_code=422, detail={"code": "TARIFA_INVALIDA", "message": "La tarifa no puede ser negativa"})
+    clave = _normalizar_nombre(nombre)
+    existentes = db.query(ZonaEnvio.nombre).filter(ZonaEnvio.tienda_id == tienda_id).all()
+    if any(_normalizar_nombre(n) == clave for (n,) in existentes):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "ZONA_DUPLICADA", "message": f"Ya existe una zona llamada «{nombre}» en esta tienda"})
+    zona = ZonaEnvio(tienda_id=tienda_id, nombre=nombre, tarifa=data.tarifa)
+    try:
+        db.add(zona)
+        db.commit()
+    except IntegrityError:  # carrera con otra inserción: la restricción de la BD es la última barrera
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "ZONA_DUPLICADA", "message": f"Ya existe una zona llamada «{nombre}» en esta tienda"})
+    return zona
