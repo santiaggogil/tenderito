@@ -4,14 +4,12 @@ from telegram.ext import Application, CommandHandler, CallbackQueryHandler, Conv
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.models.tienda import Tienda, Usuario, RolTienda
-from app.services.tienda_service import registrar_tienda, configurar_horarios, configurar_modalidades, registrar_zona
-from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate
-from app.services.auth_service import verificar_acceso
+from app.services.tienda_service import registrar_tienda
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-(NOMBRE, DIRECCION, TELEFONO, CATEGORIA, CONFIRMAR, CONFIG_MENU, HORARIOS, MODALIDADES, ZONAS) = range(9)
+(NOMBRE, DIRECCION, TELEFONO, CATEGORIA, CONFIRMAR, CONFIG_MENU) = range(6)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db = SessionLocal()
@@ -92,7 +90,8 @@ async def reg_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         registrar_tienda(db, TiendaCreate(**context.user_data), {'id': update.effective_user.id, 'first_name': update.effective_user.first_name})
         await update.callback_query.message.reply_text("Tienda registrada con éxito.")
     except Exception as e:
-        await update.callback_query.message.reply_text(f"Error: {str(e)}")
+        msg = e.detail.get('message', str(e)) if hasattr(e, 'detail') and isinstance(e.detail, dict) else str(e)
+        await update.callback_query.message.reply_text(f"Error: {msg}")
     finally:
         db.close()
     return ConversationHandler.END
@@ -124,7 +123,7 @@ def create_bot_app():
     application.add_handler(CallbackQueryHandler(mis_tiendas, pattern="^mis_tiendas$"))
     application.add_handler(conv_handler)
     application.add_handler(config_handler)
-    application.add_handler(CallbackQueryHandler(unknown_callback, pattern=".*"))
+    application.add_handler(CallbackQueryHandler(unknown_callback, pattern=".*"), group=1)
     application.add_error_handler(error_handler)
     return application
 
