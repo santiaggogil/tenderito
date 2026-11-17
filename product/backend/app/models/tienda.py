@@ -1,47 +1,52 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func
-from sqlalchemy.orm import relationship
+from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint
 from app.db.session import Base
 
 class Usuario(Base):
     __tablename__ = "usuarios"
     id = Column(Integer, primary_key=True, index=True)
-    telegram_id = Column(String, unique=True, index=True)
-    nombre = Column(String)
+    telegram_id = Column(String, unique=True, index=True, nullable=False)
+    nombre = Column(String, nullable=False)
 
 class Tienda(Base):
     __tablename__ = "tiendas"
     id = Column(Integer, primary_key=True, index=True)
-    nombre = Column(String, index=True)
-    direccion = Column(String)
-    telefono = Column(String)
-    categoria = Column(String)
+    nombre = Column(String, index=True, nullable=False)
+    direccion = Column(String, nullable=False)
+    telefono = Column(String, nullable=False)
+    categoria = Column(String, nullable=False)
+    __table_args__ = (UniqueConstraint('nombre', 'direccion', name='_nombre_direccion_uc'),)
 
 class Horario(Base):
     __tablename__ = "horarios"
     id = Column(Integer, primary_key=True, index=True)
-    tienda_id = Column(Integer, ForeignKey("tiendas.id"))
-    dia_semana = Column(Integer)
-    apertura = Column(Time)
-    cierre = Column(Time)
+    tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
+    dia_semana = Column(Integer, nullable=False)
+    apertura = Column(Time, nullable=False)
+    cierre = Column(Time, nullable=False)
 
 class RolTienda(Base):
     __tablename__ = "roles_tienda"
     id = Column(Integer, primary_key=True, index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"))
-    tienda_id = Column(Integer, ForeignKey("tiendas.id"))
-    rol = Column(String) # 'admin', 'empleado'
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
+    rol = Column(String, nullable=False) # 'admin', 'empleado'
+    perm_disponibilidad = Column(Boolean, default=False, nullable=False)
+    perm_pedidos = Column(Boolean, default=False, nullable=False)
+    perm_catalogo = Column(Boolean, default=False, nullable=False)
+    activo = Column(Boolean, default=True, nullable=False)
+    __table_args__ = (UniqueConstraint('usuario_id', 'tienda_id', 'rol', name='_usuario_tienda_rol_uc'),)
 
 class Invitacion(Base):
     __tablename__ = "invitaciones"
     id = Column(Integer, primary_key=True, index=True)
-    tienda_id = Column(Integer, ForeignKey("tiendas.id"))
-    codigo = Column(String, unique=True)
+    tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
+    codigo = Column(String, unique=True, nullable=False)
 
 class EventoSeguridad(Base):
     __tablename__ = "eventos_seguridad"
     id = Column(Integer, primary_key=True, index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"))
-    tienda_id = Column(Integer, ForeignKey("tiendas.id"))
-    accion = Column(String)
-    resultado = Column(String)
-    fecha = Column(DateTime, default=func.now())
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
+    accion = Column(String, nullable=False)
+    resultado = Column(String, nullable=False)
+    fecha = Column(DateTime, default=func.now(), nullable=False)
