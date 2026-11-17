@@ -1,13 +1,14 @@
-import pytest
 import os
-from fastapi.testclient import TestClient
-from unittest.mock import AsyncMock, patch
-from main import app
-
 os.environ["BOT_TOKEN"] = "test_token"
 os.environ["TELEGRAM_WEBHOOK_SECRET"] = "secret"
 os.environ["MINIAPP_URL"] = "http://localhost"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["ENVIRONMENT"] = "test"
+
+import pytest
+from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, patch
+from main import app
 
 @pytest.fixture(autouse=True)
 def mock_bot():

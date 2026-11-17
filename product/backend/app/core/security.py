@@ -10,7 +10,8 @@ def verify_telegram_auth(init_data: str) -> dict | None:
         if not hash_received: return None
         
         auth_date = int(params.get('auth_date', 0))
-        if abs(time.time() - auth_date) > 60:
+        now = time.time()
+        if not (-60 <= (now - auth_date) <= 86400):
             return None
 
         data_check_string = "\n".join([f"{k}={v}" for k, v in sorted(params.items())])

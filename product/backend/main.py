@@ -11,16 +11,18 @@ from telegram import BotCommand
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await bot_app.initialize()
-    await bot_app.bot.set_my_commands([
-        BotCommand("start", "Inicio"),
-        BotCommand("catalogo", "Ver catálogo"),
-        BotCommand("mis_pedidos", "Mis pedidos")
-    ])
-    await bot_app.start()
+    if settings.ENVIRONMENT != "test" and settings.BOT_TOKEN:
+        await bot_app.initialize()
+        await bot_app.bot.set_my_commands([
+            BotCommand("start", "Inicio"),
+            BotCommand("catalogo", "Ver catálogo"),
+            BotCommand("mis_pedidos", "Mis pedidos")
+        ])
+        await bot_app.start()
     yield
-    await bot_app.stop()
-    await bot_app.shutdown()
+    if settings.ENVIRONMENT != "test" and settings.BOT_TOKEN:
+        await bot_app.stop()
+        await bot_app.shutdown()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
