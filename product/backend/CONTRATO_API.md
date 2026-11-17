@@ -9,3 +9,11 @@
 - **Entrada**: { "nombre": str, "direccion": str, "telefono": str, "categoria": str }
 - **Salida**: { "id": int, "nombre": str }
 - **Errores**: 400 (Duplicidad), 422 (Validación), 401 (Auth)
+
+### POST /api/v1/tiendas/{tienda_id}/horarios
+- **HU**: HU-02
+- **Descripción**: Configura los horarios de atención de una tienda.
+- **Auth**: Header Authorization (tma <init_data>)
+- **Entrada**: { "horarios": [{"dia_semana": int, "apertura": str, "cierre": str}] }
+- **Salida**: { "message": str }
+- **Errores**: 400 (Horario inválido), 403 (Acceso denegado), 422 (Validación), 401 (Auth)

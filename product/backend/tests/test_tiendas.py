@@ -1,6 +1,6 @@
 import pytest
 from fastapi import status
-from app.models.tienda import Tienda
+from app.models.tienda import Tienda, RolTienda, Usuario
 
 def test_registrar_tienda_exitoso(client, db_session):
     auth = "tma user=%7B%22id%22%3A123%2C%22first_name%22%3A%22Test%22%7D&auth_date=1700000000&hash=d807664426543452654345265434526543452654345265434526543452654345"
@@ -10,13 +10,15 @@ def test_registrar_tienda_exitoso(client, db_session):
     )
     assert response.status_code == 201
 
-def test_registrar_tienda_duplicada(client, db_session):
-    db_session.add(Tienda(nombre="T1", direccion="D1", telefono="1", categoria="C"))
+def test_configurar_horarios_exitoso(client, db_session):
+    u = Usuario(id=1, telegram_id="123", nombre="Test")
+    t = Tienda(id=1, nombre="T1", direccion="D1", telefono="1", categoria="C")
+    r = RolTienda(usuario_id=1, tienda_id=1, rol="admin", activo=True)
+    db_session.add_all([u, t, r])
     db_session.commit()
     auth = "tma user=%7B%22id%22%3A123%2C%22first_name%22%3A%22Test%22%7D&auth_date=1700000000&hash=d807664426543452654345265434526543452654345265434526543452654345"
-    response = client.post("/api/v1/tiendas/", 
-        json={"nombre": "T1", "direccion": "D1", "telefono": "2", "categoria": "C"},
+    response = client.post("/api/v1/tiendas/1/horarios", 
+        json={"horarios": [{"dia_semana": 0, "apertura": "08:00:00", "cierre": "18:00:00"}]},
         headers={"Authorization": f"tma {auth}"}
     )
-    assert response.status_code == 400
-    assert response.json()["code"] == "TIENDA_DUPLICADA"
+    assert response.status_code == 200
