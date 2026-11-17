@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from app.models.tienda import Tienda, Usuario, RolTienda, Horario
-from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig
+from app.models.tienda import Tienda, Usuario, RolTienda, Horario, ZonaEnvio
+from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate
 from fastapi import HTTPException, status
 from app.services.auth_service import verificar_acceso
 
@@ -42,4 +42,10 @@ def configurar_modalidades(db: Session, tienda_id: int, user_id: int, data: Moda
     tienda.recogida_tienda = data.recogida_tienda
     tienda.domicilio = data.domicilio
     tienda.pedido_minimo = data.pedido_minimo
+    db.commit()
+
+def registrar_zona(db: Session, tienda_id: int, user_id: int, data: ZonaEnvioCreate):
+    verificar_acceso(db, user_id, tienda_id, "disponibilidad")
+    zona = ZonaEnvio(tienda_id=tienda_id, nombre=data.nombre, tarifa=data.tarifa)
+    db.add(zona)
     db.commit()

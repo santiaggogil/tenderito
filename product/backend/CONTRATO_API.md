@@ -25,3 +25,11 @@
 - **Entrada**: { "recogida_tienda": bool, "domicilio": bool, "pedido_minimo": float }
 - **Salida**: { "message": str }
 - **Errores**: 403 (Acceso denegado), 422 (Validación), 401 (Auth)
+
+### POST /api/v1/tiendas/{tienda_id}/zonas
+- **HU**: HU-24
+- **Descripción**: Registra una nueva zona de envío con su tarifa.
+- **Auth**: Header Authorization (tma <init_data>)
+- **Entrada**: { "nombre": str, "tarifa": float }
+- **Salida**: { "message": str }
+- **Errores**: 403 (Acceso denegado), 422 (Validación), 401 (Auth)

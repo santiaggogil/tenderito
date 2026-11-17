@@ -27,6 +27,13 @@ class Horario(Base):
     apertura = Column(Time, nullable=False)
     cierre = Column(Time, nullable=False)
 
+class ZonaEnvio(Base):
+    __tablename__ = "zonas_envio"
+    id = Column(Integer, primary_key=True, index=True)
+    tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
+    nombre = Column(String, nullable=False)
+    tarifa = Column(Float, nullable=False)
+
 class RolTienda(Base):
     __tablename__ = "roles_tienda"
     id = Column(Integer, primary_key=True, index=True)
