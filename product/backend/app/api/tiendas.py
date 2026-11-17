@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.security import get_current_user
-from app.schemas.tienda import TiendaCreate, TiendaResponse, HorarioConfig
-from app.services.tienda_service import registrar_tienda, configurar_horarios
+from app.schemas.tienda import TiendaCreate, TiendaResponse, HorarioConfig, ModalidadEntregaConfig
+from app.services.tienda_service import registrar_tienda, configurar_horarios, configurar_modalidades
 
 router = APIRouter(prefix="/tiendas", tags=["tiendas"])
 
@@ -15,3 +15,8 @@ def create_tienda(data: TiendaCreate, db: Session = Depends(get_db), user: dict 
 def update_horarios(tienda_id: int, data: HorarioConfig, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     configurar_horarios(db, tienda_id, user["id"], data)
     return {"message": "Horarios actualizados"}
+
+@router.post("/{tienda_id}/modalidades", status_code=status.HTTP_200_OK)
+def update_modalidades(tienda_id: int, data: ModalidadEntregaConfig, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    configurar_modalidades(db, tienda_id, user["id"], data)
+    return {"message": "Modalidades actualizadas"}

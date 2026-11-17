@@ -17,6 +17,11 @@ class HorarioCreate(BaseModel):
 class HorarioConfig(BaseModel):
     horarios: List[HorarioCreate]
 
+class ModalidadEntregaConfig(BaseModel):
+    recogida_tienda: bool
+    domicilio: bool
+    pedido_minimo: float = Field(..., ge=0)
+
 class TiendaResponse(BaseResponse):
     id: int
     nombre: str

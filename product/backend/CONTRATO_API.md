@@ -17,3 +17,11 @@
 - **Entrada**: { "horarios": [{"dia_semana": int, "apertura": str, "cierre": str}] }
 - **Salida**: { "message": str }
 - **Errores**: 400 (Horario inválido), 403 (Acceso denegado), 422 (Validación), 401 (Auth)
+
+### POST /api/v1/tiendas/{tienda_id}/modalidades
+- **HU**: HU-03
+- **Descripción**: Configura las modalidades de entrega y pedido mínimo.
+- **Auth**: Header Authorization (tma <init_data>)
+- **Entrada**: { "recogida_tienda": bool, "domicilio": bool, "pedido_minimo": float }
+- **Salida**: { "message": str }
+- **Errores**: 403 (Acceso denegado), 422 (Validación), 401 (Auth)

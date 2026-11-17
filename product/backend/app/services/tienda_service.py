@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.models.tienda import Tienda, Usuario, RolTienda, Horario
-from app.schemas.tienda import TiendaCreate, HorarioConfig
+from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig
 from fastapi import HTTPException, status
 from app.services.auth_service import verificar_acceso
 
@@ -32,4 +32,14 @@ def configurar_horarios(db: Session, tienda_id: int, user_id: int, data: Horario
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"code": "HORARIO_INVALIDO", "message": "La apertura debe ser anterior al cierre"})
         horario = Horario(tienda_id=tienda_id, dia_semana=h.dia_semana, apertura=h.apertura, cierre=h.cierre)
         db.add(horario)
+    db.commit()
+
+def configurar_modalidades(db: Session, tienda_id: int, user_id: int, data: ModalidadEntregaConfig):
+    verificar_acceso(db, user_id, tienda_id, "disponibilidad")
+    tienda = db.query(Tienda).filter(Tienda.id == tienda_id).first()
+    if not tienda:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "TIENDA_NOT_FOUND", "message": "Tienda no encontrada"})
+    tienda.recogida_tienda = data.recogida_tienda
+    tienda.domicilio = data.domicilio
+    tienda.pedido_minimo = data.pedido_minimo
     db.commit()

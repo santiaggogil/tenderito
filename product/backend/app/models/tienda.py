@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint
+from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint, Float
 from app.db.session import Base
 
 class Usuario(Base):
@@ -14,6 +14,9 @@ class Tienda(Base):
     direccion = Column(String, nullable=False)
     telefono = Column(String, nullable=False)
     categoria = Column(String, nullable=False)
+    recogida_tienda = Column(Boolean, default=False, nullable=False)
+    domicilio = Column(Boolean, default=False, nullable=False)
+    pedido_minimo = Column(Float, default=0.0, nullable=False)
     __table_args__ = (UniqueConstraint('nombre', 'direccion', name='_nombre_direccion_uc'),)
 
 class Horario(Base):
@@ -29,7 +32,7 @@ class RolTienda(Base):
     id = Column(Integer, primary_key=True, index=True)
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
-    rol = Column(String, nullable=False) # 'admin', 'empleado'
+    rol = Column(String, nullable=False)
     perm_disponibilidad = Column(Boolean, default=False, nullable=False)
     perm_pedidos = Column(Boolean, default=False, nullable=False)
     perm_catalogo = Column(Boolean, default=False, nullable=False)

@@ -22,3 +22,18 @@ def test_configurar_horarios_exitoso(client, db_session):
         headers={"Authorization": f"tma {auth}"}
     )
     assert response.status_code == 200
+
+def test_configurar_modalidades_exitoso(client, db_session):
+    u = Usuario(id=1, telegram_id="123", nombre="Test")
+    t = Tienda(id=1, nombre="T1", direccion="D1", telefono="1", categoria="C")
+    r = RolTienda(usuario_id=1, tienda_id=1, rol="admin", activo=True)
+    db_session.add_all([u, t, r])
+    db_session.commit()
+    auth = "tma user=%7B%22id%22%3A123%2C%22first_name%22%3A%22Test%22%7D&auth_date=1700000000&hash=d807664426543452654345265434526543452654345265434526543452654345"
+    response = client.post("/api/v1/tiendas/1/modalidades", 
+        json={"recogida_tienda": True, "domicilio": False, "pedido_minimo": 10.5},
+        headers={"Authorization": f"tma {auth}"}
+    )
+    assert response.status_code == 200
+    db_session.refresh(t)
+    assert t.pedido_minimo == 10.5
