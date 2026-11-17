@@ -1,1 +1,3 @@
-"""Servicios con la lógica de negocio de la aplicación."""
+from .auth_service import verificar_acceso
+
+__all__ = ["verificar_acceso"]
