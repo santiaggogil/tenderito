@@ -1,18 +1,78 @@
-from telegram import BotCommand, ReplyKeyboardMarkup, KeyboardButton, Update
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ConversationHandler, MessageHandler, filters, ContextTypes
 from app.core.config import settings
+from app.db.session import SessionLocal
+from app.models.tienda import Tienda, Usuario, RolTienda
+from app.services.tienda_service import registrar_tienda
+from app.schemas.tienda import TiendaCreate
+
+(NOMBRE, DIRECCION, TELEFONO, CATEGORIA, CONFIRMAR) = range(5)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [
-        [KeyboardButton('/start'), KeyboardButton('/catalogo')],
-        [KeyboardButton('/mis_pedidos')]
-    ]
-    reply_markup = ReplyKeyboardMarkup(keyboard, resize_keyboard=True, is_persistent=True)
-    await update.message.reply_text('Bienvenido! Usa el menú:', reply_markup=reply_markup)
+    db = SessionLocal()
+    user = db.query(Usuario).filter(Usuario.telegram_id == str(update.effective_user.id)).first()
+    tiendas = []
+    if user:
+        tiendas = db.query(Tienda).join(RolTienda).filter(RolTienda.usuario_id == user.id).all()
+    db.close()
+
+    if not tiendas:
+        keyboard = [[InlineKeyboardButton("Registrar tienda", callback_data="reg_start")]]
+        await update.message.reply_text("Bienvenido! No tienes tiendas registradas.", reply_markup=InlineKeyboardMarkup(keyboard))
+    else:
+        keyboard = [[InlineKeyboardButton("Mis tiendas", callback_data="mis_tiendas")], [InlineKeyboardButton("Registrar otra tienda", callback_data="reg_start")]]
+        await update.message.reply_text("Bienvenido! Selecciona una opción:", reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def reg_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.message.reply_text("Nombre de la tienda:")
+    return NOMBRE
+
+async def reg_nombre(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['nombre'] = update.message.text
+    await update.message.reply_text("Dirección:")
+    return DIRECCION
+
+async def reg_direccion(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['direccion'] = update.message.text
+    await update.message.reply_text("Teléfono:")
+    return TELEFONO
+
+async def reg_telefono(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['telefono'] = update.message.text
+    await update.message.reply_text("Categoría:")
+    return CATEGORIA
+
+async def reg_categoria(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['categoria'] = update.message.text
+    data = context.user_data
+    await update.message.reply_text(f"Resumen: {data['nombre']}, {data['direccion']}. ¿Confirmar?", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Confirmar", callback_data="confirmar"), InlineKeyboardButton("Cancelar", callback_data="cancelar")]]))
+    return CONFIRMAR
+
+async def reg_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    db = SessionLocal()
+    try:
+        registrar_tienda(db, TiendaCreate(**context.user_data), {'id': update.effective_user.id, 'first_name': update.effective_user.first_name})
+        await update.callback_query.message.reply_text("Tienda registrada con éxito.")
+    except Exception as e:
+        await update.callback_query.message.reply_text(f"Error: {str(e)}")
+    finally:
+        db.close()
+    return ConversationHandler.END
+
+async def placeholder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Disponible próximamente")
 
 def create_bot_app():
     application = Application.builder().token(settings.BOT_TOKEN).build()
+    conv_handler = ConversationHandler(
+        entry_points=[CallbackQueryHandler(reg_start, pattern="reg_start")],
+        states={NOMBRE: [MessageHandler(filters.TEXT, reg_nombre)], DIRECCION: [MessageHandler(filters.TEXT, reg_direccion)], TELEFONO: [MessageHandler(filters.TEXT, reg_telefono)], CATEGORIA: [MessageHandler(filters.TEXT, reg_categoria)], CONFIRMAR: [CallbackQueryHandler(reg_confirmar, pattern="confirmar")]},
+        fallbacks=[]
+    )
     application.add_handler(CommandHandler('start', start))
+    application.add_handler(CommandHandler('catalogo', placeholder))
+    application.add_handler(CommandHandler('mis_pedidos', placeholder))
+    application.add_handler(conv_handler)
     return application
 
 bot_app = create_bot_app()
