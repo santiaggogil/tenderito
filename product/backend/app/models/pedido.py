@@ -132,3 +132,27 @@ class HistorialEstado(Base):
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     motivo = Column(String, nullable=True)
     fecha = Column(DateTime, nullable=False, default=utc_ahora)
+
+
+DESCUENTO = "DESCUENTO"
+REINTEGRO = "REINTEGRO"
+
+
+class MovimientoExistencias(Base):
+    """Existencias descontadas al confirmar y reintegradas al cancelar (D-08, DD-02).
+
+    Guarda exactamente lo que se descontó por pedido y producto, así el reintegro devuelve eso
+    mismo aunque el producto haya cambiado de modo de inventario después. Solo inserción.
+    """
+    __tablename__ = "movimientos_existencias"
+    id = Column(Integer, primary_key=True, index=True)
+    pedido_id = Column(Integer, ForeignKey("pedidos.id"), nullable=False, index=True)
+    producto_id = Column(Integer, ForeignKey("productos.id"), nullable=False)
+    tipo = Column(String, nullable=False)
+    cantidad = Column(Integer, nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    fecha = Column(DateTime, nullable=False, default=utc_ahora)
+    __table_args__ = (
+        CheckConstraint("tipo IN ('DESCUENTO', 'REINTEGRO')", name="_movimiento_tipo_valido"),
+        CheckConstraint("cantidad > 0", name="_movimiento_cantidad_positiva"),
+    )

@@ -1,7 +1,7 @@
 """Handlers del bot para el cliente (lote 3).
 
 - /catalogo y el botón de menú abren la Mini App en MINIAPP_URL (sección 3 del documento 06).
-- /mis_pedidos queda como "próximamente" (lote 4).
+- /mis_pedidos está en ``pedidos.py`` (lote 4).
 - Comprobante de transferencia (DD-04): tras registrar un pedido por transferencia, el bot le pide
   al cliente la foto en el chat; se guarda su file_id en el pedido y se reenvía a la tienda.
   El handler se registra después de las conversaciones: una foto que pertenece a un flujo activo
@@ -37,11 +37,6 @@ async def catalogo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-async def mis_pedidos_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.effective_message.reply_text(
-        "📦 «Mis pedidos» estará disponible próximamente. Te avisaremos por aquí cada cambio de estado.")
-
-
 async def recibir_comprobante(update: Update, context: ContextTypes.DEFAULT_TYPE):
     file_id = update.message.photo[-1].file_id  # mayor resolución
     db = SessionLocal()
@@ -63,6 +58,5 @@ def handlers_cliente():
     """Comandos del cliente y receptor del comprobante (registrar en el grupo 0, al final)."""
     return [
         CommandHandler("catalogo", catalogo_cmd),
-        CommandHandler("mis_pedidos", mis_pedidos_cmd),
         MessageHandler(filters.PHOTO & filters.ChatType.PRIVATE, recibir_comprobante),
     ]

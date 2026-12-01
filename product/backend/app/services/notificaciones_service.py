@@ -84,3 +84,42 @@ async def notificar_comprobante(info: dict, file_id: str, bot=None) -> None:
         await enviar_foto(chat_id, file_id, bot=bot, texto=
                           f"🧾 Comprobante de transferencia del pedido #{info['pedido_id']} "
                           f"({info['cliente']}, total {pesos(info['total'])}). Valídalo antes de confirmar.")
+
+
+# ------------------------------------------------------------------ cambios de estado (HU-27, HU-28)
+
+_DETALLE_ESTADO = {
+    "CONFIRMADO": "La tienda confirmó tu pedido.",
+    "EN_PREPARACION": "La tienda está preparando tu pedido.",
+    "DESPACHADO": "Tu pedido va en camino.",
+    "ENTREGADO": "¡Gracias por tu compra!",
+}
+
+
+def texto_cambio_cliente(info: dict) -> str:
+    """AC-056: nuevo estado; AC-095: incluye el motivo en rechazo o cancelación."""
+    from app.services.pedido_service import NOMBRE_ESTADO
+    estado = info["estado"]
+    texto = f"📦 Tu pedido #{info['pedido_id']} de «{info['tienda']}» ahora está: {NOMBRE_ESTADO[estado]}."
+    if estado == "LISTO":
+        texto += ("\nYa puedes recogerlo en la tienda." if info["modalidad"] == "RECOGIDA"
+                  else "\nPronto saldrá hacia tu dirección.")
+    elif estado in ("RECHAZADO", "CANCELADO"):
+        if info.get("motivo"):
+            texto += f"\nMotivo: {info['motivo']}"
+        if info.get("medio_pago") == "TRANSFERENCIA":
+            texto += "\nSi ya habías pagado por transferencia, comunícate con la tienda para el reembolso."
+    elif estado in _DETALLE_ESTADO:
+        texto += f"\n{_DETALLE_ESTADO[estado]}"
+    return texto
+
+
+async def notificar_cambio_estado(info: dict, bot=None) -> None:
+    """Cliente: en cada cambio hecho por la tienda (AC-056). Tienda: cuando el cliente cancela (HU-28)."""
+    if info["actor"] == "CLIENTE":
+        texto = (f"❌ El cliente {info['cliente_nombre']} canceló el pedido #{info['pedido_id']} "
+                 f"(total {pesos(info['total'])}).")
+        for chat_id in info["destinatarios_tienda"]:
+            await enviar(chat_id, texto, bot=bot)
+        return
+    await enviar(info["cliente_telegram_id"], texto_cambio_cliente(info), bot=bot)

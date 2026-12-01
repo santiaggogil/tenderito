@@ -34,7 +34,7 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import catalogo, cliente
+from app.bot import catalogo, cliente, pedidos
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -165,6 +165,8 @@ async def menu_configuracion(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return ConversationHandler.END
     context.user_data["tienda_id"] = tienda_id
     filas = []
+    if "pedidos" in permisos:
+        filas += [[("🧾 Pedidos", f"conf_pedidos_{tienda_id}")]]
     if "catalogo" in permisos:
         filas += [[("📂 Categorías", f"conf_categorias_{tienda_id}"), ("🛒 Productos", f"conf_productos_{tienda_id}")]]
     if "disponibilidad" in permisos:
@@ -462,6 +464,7 @@ def _fallbacks_navegacion() -> list[BaseHandler]:
         CallbackQueryHandler(mis_tiendas, pattern=f"^{CB_MIS_TIENDAS}$"),
         CallbackQueryHandler(menu_configuracion, pattern=PAT_TIENDA),
         *catalogo.handlers_navegacion(),
+        *pedidos.handlers_navegacion(),
     ]
 
 
@@ -492,6 +495,7 @@ def create_bot_app() -> Application:
             name="registro", **comunes,
         )
         conversaciones_catalogo = catalogo.crear_conversaciones(application, _fallbacks_navegacion, comunes)
+        conversaciones_pedidos = pedidos.crear_conversaciones(application, _fallbacks_navegacion, comunes)
         horarios = ConversationHandler(
             entry_points=[CallbackQueryHandler(horarios_inicio, pattern=PAT_HORARIOS)],
             states={HORARIOS_INPUT: [MessageHandler(_texto(f_horarios), horarios_recibir)]},
@@ -517,7 +521,7 @@ def create_bot_app() -> Application:
 
     # Conversaciones primero; navegación y comandos del cliente después (el receptor de comprobantes
     # va al final para que una foto de un flujo activo la atienda ese flujo); "opción no válida" en el grupo 1.
-    for handler in (registro, *conversaciones_catalogo, horarios, modalidades, zonas, *_fallbacks_navegacion(),
+    for handler in (registro, *conversaciones_catalogo, *conversaciones_pedidos, horarios, modalidades, zonas, *_fallbacks_navegacion(),
                     *cliente.handlers_cliente()):
         application.add_handler(handler, group=0)
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)

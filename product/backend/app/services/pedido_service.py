@@ -9,21 +9,29 @@ si algo cambió devuelve 409 PEDIDO_CAMBIOS con las diferencias y no registra (A
 coincide, en UNA transacción guarda datos del cliente y autorización (D-13, D-28), crea el pedido
 en estado Registrado con copia de nombre y precio, inserta el historial (DD-03) y vacía el carrito.
 Las notificaciones se envían después, fuera de la transacción (DD-08).
+
+Ciclo de vida (RF-020 a RF-023): la máquina de estados vive SOLO aquí (DD-01, ``TRANSICIONES``,
+sección 10b de la SPEC). ``cambiar_estado`` es la única forma de mover un pedido: valida actor,
+permiso, transición y motivo; al confirmar descuenta existencias y al cancelar una tienda las
+reintegra, en la misma transacción y con bloqueo de fila (DD-02); y registra el historial (DD-03).
 """
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models.catalogo import Producto
+from app.models.catalogo import MODO_EXISTENCIAS, Producto
 from app.models.pedido import (
-    DOMICILIO, EFECTIVO, MEDIOS_PAGO, MODALIDADES, RECOGIDA, REGISTRADO, TRANSFERENCIA,
-    Carrito, HistorialEstado, ItemPedido, Pedido, utc_ahora,
+    CANCELADO, CONFIRMADO, DESCUENTO, DESPACHADO, DOMICILIO, EFECTIVO, EN_PREPARACION, ENTREGADO, LISTO,
+    MEDIOS_PAGO, MODALIDADES, RECHAZADO, RECOGIDA, REGISTRADO, REINTEGRO, TRANSFERENCIA,
+    Carrito, Cliente, HistorialEstado, ItemPedido, MovimientoExistencias, Pedido, utc_ahora,
 )
 from app.models.tienda import RolTienda, Tienda, Usuario, ZonaEnvio
 from app.schemas.pedido import CheckoutIn
 from app.services import horario_service
 from app.services.carrito_service import items_de, obtener_carrito, problema_item, vaciar
-from app.services.catalogo_service import error, limpiar
+from app.services.auth_service import verificar_acceso
+from app.services.catalogo_service import error, limpiar, registrar_cambio
 from app.services.cliente_service import (
     TEXTO_AUTORIZACION, VERSION_AUTORIZACION, guardar_datos, obtener_cliente, registrar_autorizacion,
     tiene_autorizacion, validar_telefono,
@@ -304,3 +312,276 @@ def adjuntar_comprobante(db: Session, telegram_id, file_id: str) -> dict:
         "pedido_id": pedido.id, "tienda": tienda.nombre, "total": pedido.total,
         "cliente": cliente.nombre, "destinatarios_tienda": _destinatarios_tienda(db, pedido.tienda_id),
     }
+
+
+# ================================================================== ciclo de vida (DD-01)
+
+TIENDA, CLIENTE, DOMICILIARIO = "TIENDA", "CLIENTE", "DOMICILIARIO"
+
+NOMBRE_ESTADO = {
+    REGISTRADO: "Registrado", CONFIRMADO: "Confirmado", EN_PREPARACION: "En preparación", LISTO: "Listo",
+    DESPACHADO: "Despachado", ENTREGADO: "Entregado", CANCELADO: "Cancelado", RECHAZADO: "Rechazado",
+}
+ESTADOS_ACTIVOS = (REGISTRADO, CONFIRMADO, EN_PREPARACION, LISTO, DESPACHADO)
+ESTADOS_FINALES = (ENTREGADO, CANCELADO, RECHAZADO)
+
+
+@dataclass(frozen=True)
+class Transicion:
+    origen: str
+    destino: str
+    actores: tuple[str, ...]
+    requiere_motivo: bool = False
+    modalidad: str | None = None  # None = cualquier modalidad
+
+
+# Sección 10b de la SPEC. Cualquier otra transición se rechaza (AC-089).
+# TIENDA = Administrador o Empleado con permiso de pedidos. Despachar y entregar a domicilio los hace
+# el domiciliario asignado, o la tienda si la asignación no está habilitada (el lote de domicilios
+# agregará la asignación y los botones del bot; aquí ya están en la tabla y en el servicio).
+TRANSICIONES: tuple[Transicion, ...] = (
+    Transicion(REGISTRADO, CONFIRMADO, (TIENDA,)),
+    Transicion(REGISTRADO, RECHAZADO, (TIENDA,), requiere_motivo=True),
+    Transicion(REGISTRADO, CANCELADO, (CLIENTE,)),
+    Transicion(CONFIRMADO, EN_PREPARACION, (TIENDA,)),
+    Transicion(EN_PREPARACION, LISTO, (TIENDA,)),
+    Transicion(LISTO, ENTREGADO, (TIENDA,), modalidad=RECOGIDA),
+    Transicion(LISTO, DESPACHADO, (DOMICILIARIO, TIENDA), modalidad=DOMICILIO),
+    Transicion(DESPACHADO, ENTREGADO, (DOMICILIARIO, TIENDA)),
+    Transicion(CONFIRMADO, CANCELADO, (TIENDA,), requiere_motivo=True),
+    Transicion(EN_PREPARACION, CANCELADO, (TIENDA,), requiere_motivo=True),
+    Transicion(LISTO, CANCELADO, (TIENDA,), requiere_motivo=True),
+)
+
+
+def buscar_transicion(estado: str, destino: str, actor: str, modalidad: str) -> Transicion | None:
+    return next((t for t in TRANSICIONES if t.origen == estado and t.destino == destino and actor in t.actores
+                 and t.modalidad in (None, modalidad)), None)
+
+
+def transiciones_disponibles(pedido: Pedido, actor: str) -> list[str]:
+    """Destinos válidos desde el estado actual para ese actor (en el orden de la tabla)."""
+    return [t.destino for t in TRANSICIONES if t.origen == pedido.estado and actor in t.actores
+            and t.modalidad in (None, pedido.modalidad)]
+
+
+def fecha_local(dt) -> str:
+    """UTC guardado → hora de Colombia legible."""
+    return (dt + timedelta(hours=-5)).strftime("%d/%m/%Y %I:%M %p").replace("AM", "a. m.").replace("PM", "p. m.")
+
+
+def _obtener_pedido(db: Session, pedido_id: int) -> Pedido:
+    pedido = db.get(Pedido, pedido_id)
+    if not pedido:
+        raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe")
+    return pedido
+
+
+def _verificar_actor(db: Session, pedido: Pedido, actor: str, usuario_id: int, tienda_id: int | None) -> None:
+    """Solo la tienda del pedido (Administrador o Empleado con perm_pedidos) o el cliente dueño."""
+    if actor == TIENDA:
+        if tienda_id is not None and tienda_id != pedido.tienda_id:
+            raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe en esta tienda")
+        verificar_acceso(db, usuario_id, pedido.tienda_id, "pedidos")
+    elif actor == CLIENTE:
+        cliente = db.get(Cliente, pedido.cliente_id)
+        if cliente is None or cliente.usuario_id != usuario_id:
+            raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe")
+    elif actor == DOMICILIARIO:
+        if pedido.domiciliario_id != usuario_id:
+            raise error(403, "ACCESS_DENIED", "No tiene permisos")
+    else:
+        raise error(403, "ACCESS_DENIED", "No tiene permisos")
+
+
+def _error_transicion(pedido: Pedido, destino: str, actor: str):
+    actual = NOMBRE_ESTADO[pedido.estado]
+    if destino == CANCELADO and actor == CLIENTE:
+        # AC-085 / D-19
+        return error(409, "CANCELACION_NO_PERMITIDA",
+                     f"No puedes cancelar el pedido #{pedido.id}: su estado actual es {actual}. Solo se puede "
+                     "cancelar mientras está Registrado; si necesitas algo, comunícate con la tienda.")
+    if destino == CANCELADO and pedido.estado in (DESPACHADO, ENTREGADO):
+        # AC-091 / D-19
+        return error(409, "CANCELACION_NO_PERMITIDA", f"No se puede cancelar el pedido #{pedido.id}: está {actual}.")
+    validas = transiciones_disponibles(pedido, actor)
+    texto = ", ".join(NOMBRE_ESTADO[d] for d in validas) or "ninguno (estado final)"
+    exc = error(409, "TRANSICION_INVALIDA",
+                f"No se puede pasar el pedido #{pedido.id} de {actual} a {NOMBRE_ESTADO.get(destino, destino)}. "
+                f"Desde {actual} puede pasar a: {texto}.")
+    exc.detail["transiciones_validas"] = validas  # AC-089
+    return exc
+
+
+def _bloquear(db: Session, modelo, id_):
+    """SELECT ... FOR UPDATE en PostgreSQL (DD-02); SQLite ya serializa las escrituras."""
+    return db.query(modelo).filter(modelo.id == id_).with_for_update().populate_existing().one()
+
+
+def _descontar_existencias(db: Session, pedido: Pedido, usuario_id: int) -> None:
+    """AC-086 / D-08: al confirmar se descuentan las existencias de productos en modo EXISTENCIAS."""
+    cantidades: dict[int, int] = {}
+    for item in db.query(ItemPedido).filter(ItemPedido.pedido_id == pedido.id).all():
+        cantidades[item.producto_id] = cantidades.get(item.producto_id, 0) + item.cantidad
+    for producto_id, cantidad in sorted(cantidades.items()):  # orden fijo de bloqueo: evita interbloqueos
+        p = _bloquear(db, Producto, producto_id)
+        if p.modo_inventario != MODO_EXISTENCIAS:
+            continue
+        if (p.existencias or 0) < cantidad:
+            nombre, quedan, unidad = p.nombre, p.existencias or 0, p.unidad
+            db.rollback()
+            raise error(409, "EXISTENCIAS_INSUFICIENTES",
+                        f"No hay existencias suficientes de «{nombre}»: el pedido tiene {cantidad} {unidad} y quedan "
+                        f"{quedan}. Actualiza el inventario o rechaza el pedido indicando el motivo.")
+        antes = p.existencias
+        p.existencias = antes - cantidad
+        p.disponible = p.existencias > 0
+        registrar_cambio(db, p.id, usuario_id, "existencias", antes, p.existencias)
+        db.add(MovimientoExistencias(pedido_id=pedido.id, producto_id=p.id, tipo=DESCUENTO, cantidad=cantidad,
+                                     usuario_id=usuario_id))
+
+
+def _reintegrar_existencias(db: Session, pedido: Pedido, usuario_id: int) -> None:
+    """AC-090 / D-08: devuelve exactamente lo descontado por este pedido."""
+    pendientes: dict[int, int] = {}
+    for m in db.query(MovimientoExistencias).filter(MovimientoExistencias.pedido_id == pedido.id).all():
+        pendientes[m.producto_id] = pendientes.get(m.producto_id, 0) + (m.cantidad if m.tipo == DESCUENTO else -m.cantidad)
+    for producto_id, cantidad in sorted(pendientes.items()):
+        if cantidad <= 0:
+            continue
+        p = _bloquear(db, Producto, producto_id)
+        if p.modo_inventario == MODO_EXISTENCIAS:
+            antes = p.existencias or 0
+            p.existencias = antes + cantidad
+            p.disponible = True
+            registrar_cambio(db, p.id, usuario_id, "existencias", antes, p.existencias)
+        db.add(MovimientoExistencias(pedido_id=pedido.id, producto_id=p.id, tipo=REINTEGRO, cantidad=cantidad,
+                                     usuario_id=usuario_id))
+
+
+def validar_transicion(db: Session, pedido_id: int, destino: str, actor: str) -> Pedido:
+    """Falla con el mismo mensaje de ``cambiar_estado`` si la transición no aplica (para avisar antes)."""
+    pedido = _obtener_pedido(db, pedido_id)
+    if buscar_transicion(pedido.estado, destino, actor, pedido.modalidad) is None:
+        raise _error_transicion(pedido, destino, actor)
+    return pedido
+
+
+def cambiar_estado(
+    db: Session, pedido_id: int, destino: str, actor: str, usuario_id: int,
+    motivo: str | None = None, tienda_id: int | None = None,
+) -> dict:
+    """Única puerta para mover un pedido por la máquina de estados (DD-01)."""
+    pedido = _obtener_pedido(db, pedido_id)
+    _verificar_actor(db, pedido, actor, usuario_id, tienda_id)  # puede hacer commit (evento de seguridad)
+    pedido = _bloquear(db, Pedido, pedido_id)                   # estado fresco y fila bloqueada
+    transicion = buscar_transicion(pedido.estado, destino, actor, pedido.modalidad)
+    if transicion is None:
+        raise _error_transicion(pedido, destino, actor)
+    motivo = limpiar(motivo or "") or None
+    if transicion.requiere_motivo and not motivo:
+        accion = "del rechazo" if destino == RECHAZADO else "de la cancelación"
+        raise error(422, "MOTIVO_REQUERIDO", f"Escribe el motivo {accion}")
+
+    anterior = pedido.estado
+    if destino == CONFIRMADO:
+        if pedido.medio_pago == TRANSFERENCIA and not pedido.comprobante_file_id:
+            raise error(409, "COMPROBANTE_REQUERIDO",
+                        f"El pedido #{pedido.id} es por transferencia y el cliente aún no envía el comprobante: no se "
+                        "puede confirmar sin validarlo. Si no llega o no es válido, rechaza el pedido indicando el motivo.")
+        _descontar_existencias(db, pedido, usuario_id)
+    if destino == CANCELADO and anterior in (CONFIRMADO, EN_PREPARACION, LISTO):
+        _reintegrar_existencias(db, pedido, usuario_id)
+
+    pedido.estado = destino
+    if motivo:
+        pedido.motivo = motivo
+    db.add(HistorialEstado(pedido_id=pedido.id, estado_anterior=anterior, estado_nuevo=destino,
+                           usuario_id=usuario_id, motivo=motivo, fecha=utc_ahora()))
+    db.commit()
+
+    tienda = db.get(Tienda, pedido.tienda_id)
+    cliente = db.get(Cliente, pedido.cliente_id)
+    usuario_cliente = db.get(Usuario, cliente.usuario_id)
+    return {
+        "pedido_id": pedido.id, "tienda_id": pedido.tienda_id, "tienda": tienda.nombre,
+        "estado_anterior": anterior, "estado": destino, "motivo": motivo, "actor": actor,
+        "modalidad": pedido.modalidad, "medio_pago": pedido.medio_pago, "total": pedido.total,
+        "cliente_nombre": cliente.nombre, "cliente_telegram_id": usuario_cliente.telegram_id,
+        "destinatarios_tienda": _destinatarios_tienda(db, pedido.tienda_id),
+    }
+
+
+# ------------------------------------------------------------------ consultas
+
+def detalle(db: Session, pedido: Pedido) -> dict:
+    tienda = db.get(Tienda, pedido.tienda_id)
+    cliente = db.get(Cliente, pedido.cliente_id)
+    zona = db.get(ZonaEnvio, pedido.zona_id) if pedido.zona_id else None
+    items = db.query(ItemPedido).filter(ItemPedido.pedido_id == pedido.id).order_by(ItemPedido.id).all()
+    historial = (db.query(HistorialEstado).filter(HistorialEstado.pedido_id == pedido.id)
+                 .order_by(HistorialEstado.fecha, HistorialEstado.id).all())
+    return {
+        "id": pedido.id, "tienda_id": pedido.tienda_id, "tienda": tienda.nombre,
+        "estado": pedido.estado, "estado_nombre": NOMBRE_ESTADO[pedido.estado],
+        "modalidad": pedido.modalidad, "medio_pago": pedido.medio_pago,
+        "comprobante_file_id": pedido.comprobante_file_id,
+        "subtotal": pedido.subtotal, "descuento": pedido.descuento, "costo_domicilio": pedido.costo_domicilio,
+        "total": pedido.total, "creado_en": fecha_local(pedido.creado_en),
+        "direccion": pedido.direccion_entrega, "zona": zona.nombre if zona else None,
+        "observaciones": pedido.observaciones, "motivo": pedido.motivo,
+        "cliente": {"nombre": cliente.nombre, "telefono": cliente.telefono},
+        "items": [{"nombre": i.nombre, "unidad": i.unidad, "cantidad": i.cantidad,
+                   "precio_unitario": i.precio_unitario, "subtotal": i.precio_unitario * i.cantidad} for i in items],
+        "historial": [{"estado": NOMBRE_ESTADO[h.estado_nuevo], "fecha": fecha_local(h.fecha), "motivo": h.motivo}
+                      for h in historial],
+    }
+
+
+def _cliente_de(db: Session, telegram_id) -> Cliente | None:
+    usuario = db.query(Usuario).filter(Usuario.telegram_id == str(telegram_id)).first()
+    return obtener_cliente(db, usuario.id) if usuario else None
+
+
+def pedidos_de_cliente(db: Session, telegram_id, limite: int = 15) -> list[dict]:
+    """AC-043: pedidos del cliente (todas las tiendas), del más reciente al más antiguo."""
+    cliente = _cliente_de(db, telegram_id)
+    if cliente is None:
+        return []
+    pedidos = (db.query(Pedido).filter(Pedido.cliente_id == cliente.id)
+               .order_by(Pedido.creado_en.desc(), Pedido.id.desc()).limit(limite).all())
+    return [{"id": p.id, "tienda": db.get(Tienda, p.tienda_id).nombre, "estado": p.estado,
+             "estado_nombre": NOMBRE_ESTADO[p.estado], "total": p.total, "creado_en": fecha_local(p.creado_en)}
+            for p in pedidos]
+
+
+def detalle_para_cliente(db: Session, telegram_id, pedido_id: int) -> dict:
+    cliente = _cliente_de(db, telegram_id)
+    pedido = db.get(Pedido, pedido_id)
+    if cliente is None or pedido is None or pedido.cliente_id != cliente.id:
+        raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe")
+    datos = detalle(db, pedido)
+    datos["puede_cancelar"] = CANCELADO in transiciones_disponibles(pedido, CLIENTE)
+    return datos
+
+
+def pedidos_de_tienda(db: Session, tienda_id: int, usuario_id: int, estados=ESTADOS_ACTIVOS) -> list[dict]:
+    """HU-21: pedidos de la tienda (por defecto los activos), los más antiguos primero."""
+    verificar_acceso(db, usuario_id, tienda_id, "pedidos")
+    pedidos = (db.query(Pedido).filter(Pedido.tienda_id == tienda_id, Pedido.estado.in_(estados))
+               .order_by(Pedido.creado_en, Pedido.id).all())
+    resultado = []
+    for p in pedidos:
+        cliente = db.get(Cliente, p.cliente_id)
+        resultado.append({"id": p.id, "estado": p.estado, "estado_nombre": NOMBRE_ESTADO[p.estado],
+                          "cliente": cliente.nombre, "total": p.total, "modalidad": p.modalidad,
+                          "medio_pago": p.medio_pago, "comprobante": bool(p.comprobante_file_id)})
+    return resultado
+
+
+def detalle_para_tienda(db: Session, tienda_id: int, usuario_id: int, pedido_id: int) -> dict:
+    pedido = _obtener_pedido(db, pedido_id)
+    _verificar_actor(db, pedido, TIENDA, usuario_id, tienda_id)
+    datos = detalle(db, pedido)
+    datos["transiciones"] = transiciones_disponibles(pedido, TIENDA)
+    return datos
