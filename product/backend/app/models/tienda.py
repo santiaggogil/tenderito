@@ -1,6 +1,11 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint, Float, CheckConstraint
 from app.db.session import Base
 
+# Roles por tienda (D-03: un usuario puede tener roles en varias tiendas).
+ADMIN = "admin"
+EMPLEADO = "empleado"
+DOMICILIARIO = "domiciliario"
+
 class Usuario(Base):
     __tablename__ = "usuarios"
     id = Column(Integer, primary_key=True, index=True)
@@ -17,6 +22,8 @@ class Tienda(Base):
     recogida_tienda = Column(Boolean, default=False, nullable=False)
     domicilio = Column(Boolean, default=False, nullable=False)
     pedido_minimo = Column(Float, default=0.0, nullable=False)
+    # D-22: si está habilitada, la tienda asigna domiciliario y él marca Despachado/Entregado.
+    asignacion_domiciliario = Column(Boolean, default=False, nullable=False)
     __table_args__ = (UniqueConstraint('nombre', 'direccion', name='_nombre_direccion_uc'),)
 
 class Horario(Base):
@@ -61,10 +68,20 @@ class RolTienda(Base):
     __table_args__ = (UniqueConstraint('usuario_id', 'tienda_id', 'rol', name='_usuario_tienda_rol_uc'),)
 
 class Invitacion(Base):
+    """Invitación de un solo uso que vence a las 24 h (D-02); fija rol y permisos al generarla."""
     __tablename__ = "invitaciones"
     id = Column(Integer, primary_key=True, index=True)
     tienda_id = Column(Integer, ForeignKey("tiendas.id"), nullable=False)
     codigo = Column(String, unique=True, nullable=False)
+    rol = Column(String, nullable=True)
+    perm_disponibilidad = Column(Boolean, default=False, nullable=True)
+    perm_pedidos = Column(Boolean, default=False, nullable=True)
+    perm_catalogo = Column(Boolean, default=False, nullable=True)
+    creada_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    creada_en = Column(DateTime, nullable=True)
+    expira_en = Column(DateTime, nullable=True)
+    usada_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    usada_en = Column(DateTime, nullable=True)
 
 class EventoSeguridad(Base):
     __tablename__ = "eventos_seguridad"

@@ -50,6 +50,8 @@ def configurar_modalidades(db: Session, tienda_id: int, user_id: int, data: Moda
     tienda.recogida_tienda = data.recogida_tienda
     tienda.domicilio = data.domicilio
     tienda.pedido_minimo = data.pedido_minimo
+    # D-22: la asignación de domiciliario solo tiene sentido si hay domicilio.
+    tienda.asignacion_domiciliario = bool(data.domicilio and data.asignacion_domiciliario)
     db.commit()
 
 def _normalizar_nombre(nombre: str) -> str:

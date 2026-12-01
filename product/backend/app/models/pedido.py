@@ -134,6 +134,16 @@ class HistorialEstado(Base):
     fecha = Column(DateTime, nullable=False, default=utc_ahora)
 
 
+class NovedadEntrega(Base):
+    """Novedad reportada por el domiciliario durante la entrega (AC-055). Solo inserción."""
+    __tablename__ = "novedades_entrega"
+    id = Column(Integer, primary_key=True, index=True)
+    pedido_id = Column(Integer, ForeignKey("pedidos.id"), nullable=False, index=True)
+    domiciliario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    descripcion = Column(String, nullable=False)
+    fecha = Column(DateTime, nullable=False, default=utc_ahora)
+
+
 DESCUENTO = "DESCUENTO"
 REINTEGRO = "REINTEGRO"
 

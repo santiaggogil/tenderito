@@ -21,6 +21,7 @@ class ModalidadEntregaConfig(BaseModel):
     recogida_tienda: bool
     domicilio: bool
     pedido_minimo: float = Field(..., ge=0)
+    asignacion_domiciliario: bool = False
 
 class ZonaEnvioCreate(BaseModel):
     nombre: str = Field(..., min_length=1, max_length=100)

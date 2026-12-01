@@ -16,6 +16,7 @@ from app.bot import bot_app
 from telegram import BotCommand, MenuButtonWebApp, WebAppInfo
 from starlette.staticfiles import StaticFiles
 from app.db.session import engine, Base
+from app.db.migraciones import asegurar_columnas
 import app.models
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ async def configurar_bot_telegram(bot) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    asegurar_columnas(engine)  # columnas nuevas en tablas ya existentes
     if settings.ENVIRONMENT != "test" and settings.BOT_TOKEN:
         await bot_app.initialize()
         await configurar_bot_telegram(bot_app.bot)

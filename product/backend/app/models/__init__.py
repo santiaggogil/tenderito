@@ -2,11 +2,12 @@ from .tienda import Usuario, Tienda, Horario, Categoria, ZonaEnvio, RolTienda, I
 from .catalogo import Producto, ProductoCambio
 from .pedido import (
     Cliente, AutorizacionDatos, Carrito, ItemCarrito, Pedido, ItemPedido, HistorialEstado, MovimientoExistencias,
+    NovedadEntrega,
 )
 
 __all__ = [
     "Usuario", "Tienda", "Horario", "Categoria", "ZonaEnvio", "RolTienda", "Invitacion", "EventoSeguridad",
     "Producto", "ProductoCambio",
     "Cliente", "AutorizacionDatos", "Carrito", "ItemCarrito", "Pedido", "ItemPedido", "HistorialEstado",
-    "MovimientoExistencias",
+    "MovimientoExistencias", "NovedadEntrega",
 ]

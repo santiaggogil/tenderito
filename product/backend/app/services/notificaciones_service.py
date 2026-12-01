@@ -123,3 +123,42 @@ async def notificar_cambio_estado(info: dict, bot=None) -> None:
             await enviar(chat_id, texto, bot=bot)
         return
     await enviar(info["cliente_telegram_id"], texto_cambio_cliente(info), bot=bot)
+    if info["actor"] == "DOMICILIARIO":
+        from app.services.pedido_service import NOMBRE_ESTADO
+        texto = f"🛵 {info['domiciliario']} marcó el pedido #{info['pedido_id']} como {NOMBRE_ESTADO[info['estado']]}."
+        for chat_id in info["destinatarios_tienda"]:
+            await enviar(chat_id, texto, bot=bot)
+
+
+# ------------------------------------------------------------------ personal y domicilios (lote 5)
+
+def texto_asignacion(d: dict) -> str:
+    """AC-058: detalle del pedido para el domiciliario."""
+    items = "\n".join(f"• {i['cantidad']} × {i['nombre']} ({i['unidad']})" for i in d["items"])
+    cobro = (f"Cobrar en efectivo: {pesos(d['total'])}" if d["medio_pago"] == "EFECTIVO"
+             else f"Pagado por transferencia (total {pesos(d['total'])})")
+    texto = (f"🛵 Te asignaron el pedido #{d['id']} de «{d['tienda']}».\n"
+             f"Cliente: {d['cliente']['nombre']} · {d['cliente']['telefono']}\n"
+             f"Dirección: {d['direccion']} (zona {d['zona']})\n{items}\n{cobro}")
+    if d.get("observaciones"):
+        texto += f"\nObservaciones: {d['observaciones']}"
+    return texto + "\nGestiónalo en /entregas."
+
+
+async def notificar_asignacion(info: dict, bot=None) -> None:
+    await enviar(info["domiciliario_telegram_id"], texto_asignacion(info), bot=bot)
+    if info.get("anterior_telegram_id"):
+        await enviar(info["anterior_telegram_id"], f"ℹ️ El pedido #{info['id']} se reasignó a otro domiciliario.", bot=bot)
+
+
+async def notificar_novedad(info: dict, bot=None) -> None:
+    """AC-055: la tienda (administrador y empleados con permiso de pedidos) recibe la novedad."""
+    texto = (f"⚠️ Novedad en la entrega del pedido #{info['pedido_id']} ({info['cliente']}, {info['direccion']}).\n"
+             f"Domiciliario: {info['domiciliario']}\n{info['descripcion']}")
+    for chat_id in info["destinatarios_tienda"]:
+        await enviar(chat_id, texto, bot=bot)
+
+
+async def notificar_invitacion_aceptada(info: dict, bot=None) -> None:
+    for chat_id in info["admins"]:
+        await enviar(chat_id, f"👤 {info['usuario']} se unió a «{info['tienda']}» como {info['rol_nombre']}.", bot=bot)

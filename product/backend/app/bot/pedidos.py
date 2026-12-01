@@ -33,7 +33,9 @@ FLUJO_PEDIDO_MOTIVO = "pedido_motivo"
 PAT_PEDIDOS = r"^conf_pedidos_(\d+)$"
 PAT_PED_VER = r"^ped_ver_(\d+)_(\d+)$"
 PAT_PED_CONF = r"^ped_conf_(\d+)_(\d+)$"
-PAT_PED_APLICAR = r"^ped_(?:ok|set)_(\d+)_(\d+)_(CONFIRMADO|EN_PREPARACION|LISTO|ENTREGADO)$"
+PAT_PED_APLICAR = r"^ped_(?:ok|set)_(\d+)_(\d+)_(CONFIRMADO|EN_PREPARACION|LISTO|DESPACHADO|ENTREGADO)$"
+PAT_PED_ASIGNAR = r"^ped_asig_(\d+)_(\d+)$"
+PAT_PED_ASIGNAR_A = r"^ped_asigd_(\d+)_(\d+)_(\d+)$"
 PAT_PED_COMP = r"^ped_comp_(\d+)_(\d+)$"
 PAT_PED_MOTIVO = r"^ped_mot_(\d+)_(\d+)_(RECHAZADO|CANCELADO)$"
 CB_PED_MOT_OK, CB_PED_MOT_NO = "ped_motok", "ped_motno"
@@ -56,12 +58,13 @@ def cb_pedido(t, p) -> str:
 
 
 def _botones_accion(t, p, transiciones: list[str]) -> list[list[tuple[str, str]]]:
-    """Un botón por transición válida para la tienda (Despachar llega con el lote de domicilios)."""
+    """Un botón por transición válida para la tienda (sin asignación habilitada incluye Despachado, AC-052)."""
     acciones = {
         CONFIRMADO: ("✅ Confirmar", f"ped_conf_{t}_{p}"),
         RECHAZADO: ("⛔ Rechazar", f"ped_mot_{t}_{p}_RECHAZADO"),
         EN_PREPARACION: ("👩‍🍳 Pasar a En preparación", f"ped_set_{t}_{p}_EN_PREPARACION"),
         LISTO: ("📦 Marcar Listo", f"ped_set_{t}_{p}_LISTO"),
+        DESPACHADO: ("🛵 Marcar Despachado", f"ped_set_{t}_{p}_DESPACHADO"),
         ENTREGADO: ("🤝 Marcar Entregado", f"ped_set_{t}_{p}_ENTREGADO"),
         CANCELADO: ("✖️ Cancelar pedido", f"ped_mot_{t}_{p}_CANCELADO"),
     }
@@ -78,6 +81,8 @@ def texto_pedido(d: dict, para_tienda: bool) -> str:
     if d["modalidad"] == DOMICILIO:
         entrega += f": {d['direccion']} (zona {d['zona']})"
     lineas.append(f"Entrega: {entrega}")
+    if d.get("domiciliario"):
+        lineas.append(f"Domiciliario: {d['domiciliario']}")
     pago = NOMBRE_PAGO[d["medio_pago"]]
     if d["medio_pago"] == TRANSFERENCIA:
         pago += " · comprobante " + ("recibido ✅" if d["comprobante_file_id"] else "pendiente ⏳")
@@ -144,6 +149,10 @@ async def pedido_ver(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if d["estado"] == REGISTRADO and d["medio_pago"] == TRANSFERENCIA and not d["comprobante_file_id"]:
         texto += "\n\n⏳ Esperando el comprobante del cliente: no se puede confirmar todavía."
     filas = _botones_accion(t, p, d["transiciones"])
+    if d["puede_asignar"]:  # AC-051: asignar no cambia el estado
+        filas.insert(0, [("🛵 Reasignar domiciliario" if d["domiciliario"] else "🛵 Asignar domiciliario", f"ped_asig_{t}_{p}")])
+    elif d["estado"] == LISTO and d["modalidad"] == DOMICILIO and d["asignacion_habilitada"] and d["domiciliario"]:
+        texto += "\n\n🛵 El domiciliario marcará Despachado y Entregado."
     if d["comprobante_file_id"]:
         filas.insert(0, [("🧾 Ver comprobante", f"ped_comp_{t}_{p}")])
     await query.edit_message_text(texto, reply_markup=teclado([*filas, [("⬅️ Pedidos", cb_pedidos(t))]]))
@@ -229,6 +238,60 @@ async def pedido_comprobante(update: Update, context: ContextTypes.DEFAULT_TYPE)
         chat_id=update.effective_chat.id, photo=d["comprobante_file_id"],
         caption=f"🧾 Comprobante del pedido #{p} · {d['cliente']['nombre']} · Total {pesos(d['total'])}",
         reply_markup=teclado(filas))
+    return ConversationHandler.END
+
+
+# ---------------------------------------------------------------- asignar domiciliario (HU-25)
+
+async def pedido_asignar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """AC-093: solo se listan domiciliarios activos de la tienda."""
+    query = update.callback_query
+    await query.answer()
+    context.user_data.pop("flujo", None)
+    t, p = ids(PAT_PED_ASIGNAR, query.data)
+    db = SessionLocal()
+    try:
+        uid = obtener_usuario_id(db, update.effective_user.id)
+        d = pedido_service.detalle_para_tienda(db, t, uid, p)
+        domiciliarios = pedido_service.domiciliarios_disponibles(db, t, uid)
+    except Exception as e:  # noqa: BLE001
+        return await _error(update, e, "asignar domiciliario", [[("⬅️ Pedidos", cb_pedidos(t))]])
+    finally:
+        db.close()
+    if not d["puede_asignar"]:
+        await query.edit_message_text(
+            f"No se puede asignar domiciliario: el pedido #{p} está {d['estado_nombre']}"
+            + ("" if d["asignacion_habilitada"] else " y la asignación no está habilitada") + ".",
+            reply_markup=teclado([[("👁 Ver pedido", cb_pedido(t, p))]]))
+        return ConversationHandler.END
+    if not domiciliarios:
+        await query.edit_message_text(
+            "No hay domiciliarios activos en la tienda. El administrador puede invitar uno en 👥 Personal.",
+            reply_markup=teclado([[("👁 Ver pedido", cb_pedido(t, p))]]))
+        return ConversationHandler.END
+    filas = [[(("✓ " if x["nombre"] == d["domiciliario"] else "") + f"🛵 {x['nombre']}", f"ped_asigd_{t}_{p}_{x['usuario_id']}")]
+             for x in domiciliarios]
+    await query.edit_message_text(f"¿A quién asignas el pedido #{p} ({d['direccion']})?",
+                                  reply_markup=teclado([*filas, [("👁 Ver pedido", cb_pedido(t, p))]]))
+    return ConversationHandler.END
+
+
+async def pedido_asignar_a(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    t, p, domiciliario_id = ids(PAT_PED_ASIGNAR_A, query.data)
+    db = SessionLocal()
+    try:
+        info = pedido_service.asignar_domiciliario(db, t, obtener_usuario_id(db, update.effective_user.id), p, domiciliario_id)
+    except Exception as e:  # noqa: BLE001
+        return await _error(update, e, "asignar domiciliario", [[("👁 Ver pedido", cb_pedido(t, p))]])
+    finally:
+        db.close()
+    await query.edit_message_text(
+        f"✅ Pedido #{p} asignado a {info['domiciliario_nombre']}. Sigue en estado {info['estado_nombre']}; "
+        "le enviamos el detalle de la entrega.",
+        reply_markup=teclado([[("👁 Ver pedido", cb_pedido(t, p))], [("⬅️ Pedidos", cb_pedidos(t))]]))
+    await notificaciones_service.notificar_asignacion(info, bot=context.bot)  # AC-058
     return ConversationHandler.END
 
 
@@ -370,6 +433,8 @@ NAVEGACION = [
     (PAT_PED_CONF, pedido_confirmar_resumen),
     (PAT_PED_APLICAR, pedido_aplicar),
     (PAT_PED_COMP, pedido_comprobante),
+    (PAT_PED_ASIGNAR, pedido_asignar),
+    (PAT_PED_ASIGNAR_A, pedido_asignar_a),
     (f"^{CB_CLI_PEDIDOS}$", mis_pedidos),
     (PAT_CLI_VER, cliente_ver),
     (PAT_CLI_CAN, cliente_cancelar),

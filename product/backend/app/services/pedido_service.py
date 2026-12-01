@@ -24,8 +24,9 @@ from app.models.catalogo import MODO_EXISTENCIAS, Producto
 from app.models.pedido import (
     CANCELADO, CONFIRMADO, DESCUENTO, DESPACHADO, DOMICILIO, EFECTIVO, EN_PREPARACION, ENTREGADO, LISTO,
     MEDIOS_PAGO, MODALIDADES, RECHAZADO, RECOGIDA, REGISTRADO, REINTEGRO, TRANSFERENCIA,
-    Carrito, Cliente, HistorialEstado, ItemPedido, MovimientoExistencias, Pedido, utc_ahora,
+    Carrito, Cliente, HistorialEstado, ItemPedido, MovimientoExistencias, NovedadEntrega, Pedido, utc_ahora,
 )
+from app.models.tienda import DOMICILIARIO as ROL_DOMICILIARIO
 from app.models.tienda import RolTienda, Tienda, Usuario, ZonaEnvio
 from app.schemas.pedido import CheckoutIn
 from app.services import horario_service
@@ -337,8 +338,7 @@ class Transicion:
 
 # Sección 10b de la SPEC. Cualquier otra transición se rechaza (AC-089).
 # TIENDA = Administrador o Empleado con permiso de pedidos. Despachar y entregar a domicilio los hace
-# el domiciliario asignado, o la tienda si la asignación no está habilitada (el lote de domicilios
-# agregará la asignación y los botones del bot; aquí ya están en la tabla y en el servicio).
+# el domiciliario asignado, o la tienda si la asignación no está habilitada (D-22, ver ``entrega_por_tienda``).
 TRANSICIONES: tuple[Transicion, ...] = (
     Transicion(REGISTRADO, CONFIRMADO, (TIENDA,)),
     Transicion(REGISTRADO, RECHAZADO, (TIENDA,), requiere_motivo=True),
@@ -359,10 +359,39 @@ def buscar_transicion(estado: str, destino: str, actor: str, modalidad: str) -> 
                  and t.modalidad in (None, modalidad)), None)
 
 
-def transiciones_disponibles(pedido: Pedido, actor: str) -> list[str]:
+# Transiciones de la entrega a domicilio: con asignación habilitada son del domiciliario (D-22).
+TRANSICIONES_ENTREGA = {(LISTO, DESPACHADO), (DESPACHADO, ENTREGADO)}
+
+
+def domiciliario_activo(db: Session, tienda_id: int, usuario_id: int | None) -> bool:
+    return usuario_id is not None and db.query(RolTienda).filter(
+        RolTienda.usuario_id == usuario_id, RolTienda.tienda_id == tienda_id, RolTienda.rol == ROL_DOMICILIARIO,
+        RolTienda.activo == True).first() is not None  # noqa: E712
+
+
+def entrega_por_tienda(db: Session, pedido: Pedido) -> bool:
+    """AC-052: sin asignación habilitada, la tienda marca Despachado y Entregado. Con asignación, solo si
+    el domiciliario asignado fue desactivado (D-04), para que el pedido no quede atascado."""
+    tienda = db.get(Tienda, pedido.tienda_id)
+    if not tienda.asignacion_domiciliario:
+        return True
+    return pedido.domiciliario_id is not None and not domiciliario_activo(db, pedido.tienda_id, pedido.domiciliario_id)
+
+
+def transiciones_disponibles(pedido: Pedido, actor: str, entrega_tienda: bool = True) -> list[str]:
     """Destinos válidos desde el estado actual para ese actor (en el orden de la tabla)."""
     return [t.destino for t in TRANSICIONES if t.origen == pedido.estado and actor in t.actores
-            and t.modalidad in (None, pedido.modalidad)]
+            and t.modalidad in (None, pedido.modalidad)
+            and not (actor == TIENDA and (t.origen, t.destino) in TRANSICIONES_ENTREGA and not entrega_tienda)]
+
+
+def _error_asignacion(pedido: Pedido):
+    if pedido.domiciliario_id is None:
+        return error(409, "ASIGNACION_HABILITADA",
+                     f"La tienda tiene habilitada la asignación de domiciliarios: asigna un domiciliario al pedido "
+                     f"#{pedido.id}; él marcará Despachado y Entregado.")
+    return error(409, "ASIGNACION_HABILITADA",
+                 f"El pedido #{pedido.id} tiene un domiciliario asignado: él marca Despachado y Entregado.")
 
 
 def fecha_local(dt) -> str:
@@ -388,8 +417,9 @@ def _verificar_actor(db: Session, pedido: Pedido, actor: str, usuario_id: int, t
         if cliente is None or cliente.usuario_id != usuario_id:
             raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe")
     elif actor == DOMICILIARIO:
-        if pedido.domiciliario_id != usuario_id:
-            raise error(403, "ACCESS_DENIED", "No tiene permisos")
+        # D-23 / AC-094: solo su pedido asignado y mientras siga activo como domiciliario de esa tienda.
+        if pedido.domiciliario_id != usuario_id or not domiciliario_activo(db, pedido.tienda_id, usuario_id):
+            raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe o no está asignado a ti")
     else:
         raise error(403, "ACCESS_DENIED", "No tiene permisos")
 
@@ -405,7 +435,8 @@ def _error_transicion(pedido: Pedido, destino: str, actor: str):
         # AC-091 / D-19
         return error(409, "CANCELACION_NO_PERMITIDA", f"No se puede cancelar el pedido #{pedido.id}: está {actual}.")
     validas = transiciones_disponibles(pedido, actor)
-    texto = ", ".join(NOMBRE_ESTADO[d] for d in validas) or "ninguno (estado final)"
+    texto = ", ".join(NOMBRE_ESTADO[d] for d in validas) or (
+        "ninguno (estado final)" if pedido.estado in ESTADOS_FINALES else "ninguno por ahora")
     exc = error(409, "TRANSICION_INVALIDA",
                 f"No se puede pasar el pedido #{pedido.id} de {actual} a {NOMBRE_ESTADO.get(destino, destino)}. "
                 f"Desde {actual} puede pasar a: {texto}.")
@@ -464,6 +495,8 @@ def validar_transicion(db: Session, pedido_id: int, destino: str, actor: str) ->
     pedido = _obtener_pedido(db, pedido_id)
     if buscar_transicion(pedido.estado, destino, actor, pedido.modalidad) is None:
         raise _error_transicion(pedido, destino, actor)
+    if actor == TIENDA and (pedido.estado, destino) in TRANSICIONES_ENTREGA and not entrega_por_tienda(db, pedido):
+        raise _error_asignacion(pedido)
     return pedido
 
 
@@ -478,6 +511,8 @@ def cambiar_estado(
     transicion = buscar_transicion(pedido.estado, destino, actor, pedido.modalidad)
     if transicion is None:
         raise _error_transicion(pedido, destino, actor)
+    if actor == TIENDA and (pedido.estado, destino) in TRANSICIONES_ENTREGA and not entrega_por_tienda(db, pedido):
+        raise _error_asignacion(pedido)
     motivo = limpiar(motivo or "") or None
     if transicion.requiere_motivo and not motivo:
         accion = "del rechazo" if destino == RECHAZADO else "de la cancelación"
@@ -508,6 +543,7 @@ def cambiar_estado(
         "estado_anterior": anterior, "estado": destino, "motivo": motivo, "actor": actor,
         "modalidad": pedido.modalidad, "medio_pago": pedido.medio_pago, "total": pedido.total,
         "cliente_nombre": cliente.nombre, "cliente_telegram_id": usuario_cliente.telegram_id,
+        "domiciliario": _nombre_usuario(db, pedido.domiciliario_id),
         "destinatarios_tienda": _destinatarios_tienda(db, pedido.tienda_id),
     }
 
@@ -531,6 +567,7 @@ def detalle(db: Session, pedido: Pedido) -> dict:
         "direccion": pedido.direccion_entrega, "zona": zona.nombre if zona else None,
         "observaciones": pedido.observaciones, "motivo": pedido.motivo,
         "cliente": {"nombre": cliente.nombre, "telefono": cliente.telefono},
+        "domiciliario": _nombre_usuario(db, pedido.domiciliario_id),
         "items": [{"nombre": i.nombre, "unidad": i.unidad, "cantidad": i.cantidad,
                    "precio_unitario": i.precio_unitario, "subtotal": i.precio_unitario * i.cantidad} for i in items],
         "historial": [{"estado": NOMBRE_ESTADO[h.estado_nuevo], "fecha": fecha_local(h.fecha), "motivo": h.motivo}
@@ -583,5 +620,103 @@ def detalle_para_tienda(db: Session, tienda_id: int, usuario_id: int, pedido_id:
     pedido = _obtener_pedido(db, pedido_id)
     _verificar_actor(db, pedido, TIENDA, usuario_id, tienda_id)
     datos = detalle(db, pedido)
-    datos["transiciones"] = transiciones_disponibles(pedido, TIENDA)
+    datos["transiciones"] = transiciones_disponibles(pedido, TIENDA, entrega_por_tienda(db, pedido))
+    tienda = db.get(Tienda, pedido.tienda_id)
+    datos["asignacion_habilitada"] = bool(tienda.asignacion_domiciliario)
+    datos["puede_asignar"] = (bool(tienda.asignacion_domiciliario) and pedido.modalidad == DOMICILIO
+                              and pedido.estado == LISTO)
     return datos
+
+
+
+def _nombre_usuario(db: Session, usuario_id: int | None) -> str | None:
+    u = db.get(Usuario, usuario_id) if usuario_id else None
+    return u.nombre if u else None
+
+
+# ================================================================== domicilios (HU-25, HU-26)
+
+ESTADOS_ENTREGA_ACTIVA = (LISTO, DESPACHADO)
+
+
+def domiciliarios_disponibles(db: Session, tienda_id: int, usuario_id: int) -> list[dict]:
+    """AC-093: solo domiciliarios activos de la tienda."""
+    verificar_acceso(db, usuario_id, tienda_id, "pedidos")
+    filas = (db.query(Usuario).join(RolTienda, RolTienda.usuario_id == Usuario.id)
+             .filter(RolTienda.tienda_id == tienda_id, RolTienda.rol == ROL_DOMICILIARIO, RolTienda.activo == True)  # noqa: E712
+             .order_by(Usuario.nombre).all())
+    return [{"usuario_id": u.id, "nombre": u.nombre} for u in filas]
+
+
+def asignar_domiciliario(db: Session, tienda_id: int, usuario_id: int, pedido_id: int, domiciliario_id: int) -> dict:
+    """AC-051: registra el domiciliario sin cambiar el estado; devuelve los datos para notificarlo (AC-058)."""
+    pedido = _obtener_pedido(db, pedido_id)
+    _verificar_actor(db, pedido, TIENDA, usuario_id, tienda_id)
+    pedido = _bloquear(db, Pedido, pedido_id)
+    tienda = db.get(Tienda, pedido.tienda_id)
+    if not tienda.asignacion_domiciliario:
+        raise error(409, "ASIGNACION_DESHABILITADA",
+                    "La asignación de domiciliarios no está habilitada: marca tú Despachado y Entregado (Modalidades).")
+    if pedido.modalidad != DOMICILIO:
+        raise error(409, "NO_ES_DOMICILIO", "Solo los pedidos a domicilio llevan domiciliario")
+    if pedido.estado != LISTO:
+        raise error(409, "ESTADO_NO_PERMITE_ASIGNAR",
+                    f"Solo se asigna domiciliario a pedidos Listo; el pedido #{pedido.id} está {NOMBRE_ESTADO[pedido.estado]}.")
+    if not domiciliario_activo(db, tienda_id, domiciliario_id):
+        raise error(404, "DOMICILIARIO_NO_DISPONIBLE", "Ese domiciliario no está activo en esta tienda")
+    anterior = pedido.domiciliario_id
+    pedido.domiciliario_id = domiciliario_id  # el estado no cambia: asignar no es un estado (BR-021)
+    db.commit()
+    domiciliario = db.get(Usuario, domiciliario_id)
+    datos = detalle(db, pedido)
+    return {**datos, "domiciliario_telegram_id": domiciliario.telegram_id, "domiciliario_nombre": domiciliario.nombre,
+            "reasignado_desde": _nombre_usuario(db, anterior) if anterior and anterior != domiciliario_id else None,
+            "anterior_telegram_id": db.get(Usuario, anterior).telegram_id if anterior and anterior != domiciliario_id else None}
+
+
+def _usuario_por_telegram(db: Session, telegram_id) -> Usuario | None:
+    return db.query(Usuario).filter(Usuario.telegram_id == str(telegram_id)).first()
+
+
+def entregas_de_domiciliario(db: Session, telegram_id) -> list[dict]:
+    """AC-053 / AC-094: solo sus pedidos asignados con entrega activa, en tiendas donde sigue activo."""
+    usuario = _usuario_por_telegram(db, telegram_id)
+    if usuario is None:
+        return []
+    pedidos = (db.query(Pedido).filter(Pedido.domiciliario_id == usuario.id, Pedido.estado.in_(ESTADOS_ENTREGA_ACTIVA))
+               .order_by(Pedido.creado_en, Pedido.id).all())
+    resultado = []
+    for p in pedidos:
+        if not domiciliario_activo(db, p.tienda_id, usuario.id):
+            continue
+        cliente = db.get(Cliente, p.cliente_id)
+        resultado.append({"id": p.id, "tienda": db.get(Tienda, p.tienda_id).nombre, "estado": p.estado,
+                          "estado_nombre": NOMBRE_ESTADO[p.estado], "direccion": p.direccion_entrega,
+                          "cliente": cliente.nombre, "telefono": cliente.telefono, "total": p.total})
+    return resultado
+
+
+def detalle_entrega(db: Session, telegram_id, pedido_id: int) -> dict:
+    """AC-094: un pedido no asignado o ya finalizado no existe para el domiciliario (ni sus datos)."""
+    usuario = _usuario_por_telegram(db, telegram_id)
+    pedido = db.get(Pedido, pedido_id)
+    if (usuario is None or pedido is None or pedido.domiciliario_id != usuario.id
+            or pedido.estado not in ESTADOS_ENTREGA_ACTIVA or not domiciliario_activo(db, pedido.tienda_id, usuario.id)):
+        raise error(404, "PEDIDO_NO_ENCONTRADO", "El pedido no existe o no está asignado a ti")
+    datos = detalle(db, pedido)
+    datos["transiciones"] = transiciones_disponibles(pedido, DOMICILIARIO)
+    return datos
+
+
+def reportar_novedad(db: Session, telegram_id, pedido_id: int, descripcion: str) -> dict:
+    """AC-055: guarda la novedad y devuelve a quién avisar en la tienda."""
+    datos = detalle_entrega(db, telegram_id, pedido_id)
+    texto = limpiar(descripcion or "")
+    if not texto:
+        raise error(422, "NOVEDAD_VACIA", "Describe la novedad (ej: el cliente no contesta)")
+    usuario = _usuario_por_telegram(db, telegram_id)
+    db.add(NovedadEntrega(pedido_id=pedido_id, domiciliario_id=usuario.id, descripcion=texto[:500], fecha=utc_ahora()))
+    db.commit()
+    return {"pedido_id": pedido_id, "tienda": datos["tienda"], "domiciliario": usuario.nombre, "descripcion": texto[:500],
+            "cliente": datos["cliente"]["nombre"], "direccion": datos["direccion"],
+            "destinatarios_tienda": _destinatarios_tienda(db, datos["tienda_id"])}

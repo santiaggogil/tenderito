@@ -34,7 +34,7 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import catalogo, cliente, pedidos
+from app.bot import catalogo, cliente, entregas, pedidos, personal
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -52,7 +52,8 @@ from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compati
 from app.core.config import settings
 from app.core.exceptions import mensaje_error
 from app.db.session import SessionLocal
-from app.models.tienda import ZonaEnvio
+from app.models.tienda import Usuario, ZonaEnvio
+from app.services import personal_service
 from app.schemas.tienda import HorarioConfig, ModalidadEntregaConfig, TiendaCreate, ZonaEnvioCreate
 from app.services.tienda_service import (
     configurar_horarios,
@@ -66,7 +67,7 @@ logger = logging.getLogger(__name__)
 
 # Estados
 (NOMBRE, DIRECCION, TELEFONO, CATEGORIA, CONFIRMAR,
- HORARIOS_INPUT, MOD_RECOGIDA, MOD_DOMICILIO, MOD_MINIMO, ZONA_INPUT) = range(10)
+ HORARIOS_INPUT, MOD_RECOGIDA, MOD_DOMICILIO, MOD_MINIMO, ZONA_INPUT, MOD_ASIGNACION) = range(11)
 
 # Flujos (para filtrar el texto libre)
 FLUJO_REGISTRO, FLUJO_HORARIOS, FLUJO_MODALIDADES, FLUJO_ZONAS = "registro", "horarios", "modalidades", "zonas"
@@ -82,6 +83,7 @@ PAT_MODALIDADES = r"^conf_modalidades_(\d+)$"
 PAT_ZONAS = r"^conf_zonas_(\d+)$"
 PAT_MOD_RECOGIDA = r"^mod_recogida_(si|no)$"
 PAT_MOD_DOMICILIO = r"^mod_domicilio_(si|no)$"
+PAT_MOD_ASIGNACION = r"^mod_asignacion_(si|no)$"
 
 
 # ---------------------------------------------------------------- utilidades
@@ -112,9 +114,14 @@ def _verificar(db, telegram_id, tienda_id: int) -> int:
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("flujo", None)
+    if context.args and context.args[0].lower().startswith(personal.PREFIJO_ENLACE):
+        await personal.aceptar_codigo(update, context, context.args[0])  # deep link t.me/<bot>?start=inv_<codigo>
+        return ConversationHandler.END
     db = SessionLocal()
     try:
         tiendas = tiendas_usuario(db, update.effective_user.id)
+        usuario = db.query(Usuario).filter(Usuario.telegram_id == str(update.effective_user.id)).first()
+        es_domiciliario = bool(usuario) and personal_service.es_domiciliario_activo(db, usuario.id)
     finally:
         db.close()
     if not tiendas:
@@ -123,6 +130,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         texto = "¡Bienvenido! Selecciona una opción:"
         filas = [[("Mis tiendas", CB_MIS_TIENDAS)], [("Registrar otra tienda", CB_REG_START)]]
+    if es_domiciliario:
+        filas.insert(0, [("🛵 Mis entregas", entregas.CB_ENT_LISTA)])
+    filas.append([("🔑 Tengo un código de invitación", personal.CB_TENGO_CODIGO)])
     markup = _teclado(filas)
     if cliente.miniapp_disponible():  # el cliente abre el catálogo (Mini App) desde aquí
         markup = InlineKeyboardMarkup([[cliente.boton_miniapp()], *markup.inline_keyboard])
@@ -172,6 +182,7 @@ async def menu_configuracion(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if "disponibilidad" in permisos:
         filas += [[("📦 Disponibilidad y existencias", f"conf_disponibilidad_{tienda_id}")]]
     if "configuracion" in permisos:
+        filas += [[("👥 Personal", f"conf_personal_{tienda_id}")]]
         filas += [
             [("Horarios", f"conf_horarios_{tienda_id}")],
             [("Modalidades y pedido mínimo", f"conf_modalidades_{tienda_id}")],
@@ -342,9 +353,31 @@ async def modalidades_recogida(update: Update, context: ContextTypes.DEFAULT_TYP
 async def modalidades_domicilio(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    context.user_data.setdefault("modalidades", {})["domicilio"] = query.data.endswith("_si")
+    domicilio = query.data.endswith("_si")
+    context.user_data.setdefault("modalidades", {})["domicilio"] = domicilio
+    if domicilio:
+        await query.edit_message_text(
+            "¿Asignas un domiciliario a cada pedido?\n"
+            "• Sí: el domiciliario asignado marca Despachado y Entregado.\n"
+            "• No: tú o tus empleados marcan Despachado y Entregado.",
+            reply_markup=_teclado([[("Sí", "mod_asignacion_si"), ("No", "mod_asignacion_no")],
+                                   [("⬅️ Volver al menú", cb_tienda(context.user_data["tienda_id"]))]]),
+        )
+        return MOD_ASIGNACION
+    context.user_data["modalidades"]["asignacion_domiciliario"] = False
     await query.edit_message_text(
         "Escribe el valor del pedido mínimo (0 si no hay mínimo):",
+        reply_markup=_teclado_volver(context.user_data["tienda_id"]),
+    )
+    return MOD_MINIMO
+
+
+async def modalidades_asignacion(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    context.user_data.setdefault("modalidades", {})["asignacion_domiciliario"] = query.data.endswith("_si")
+    await query.edit_message_text(
+        "Escribe el valor del pedido mínimo para domicilio (0 si no hay mínimo):",
         reply_markup=_teclado_volver(context.user_data["tienda_id"]),
     )
     return MOD_MINIMO
@@ -371,7 +404,8 @@ async def modalidades_minimo(update: Update, context: ContextTypes.DEFAULT_TYPE)
     si_no = lambda v: "Sí" if v else "No"  # noqa: E731
     await update.message.reply_text(
         f"✅ Modalidades guardadas:\n• Recogida en tienda: {si_no(datos['recogida_tienda'])}\n"
-        f"• Domicilio: {si_no(datos['domicilio'])}\n• Pedido mínimo: {minimo:g}",
+        f"• Domicilio: {si_no(datos['domicilio'])}\n"
+        f"• Asignación de domiciliario: {si_no(datos.get('asignacion_domiciliario'))}\n• Pedido mínimo: {minimo:g}",
         reply_markup=_teclado_volver(tienda_id),
     )
     return ConversationHandler.END
@@ -465,6 +499,8 @@ def _fallbacks_navegacion() -> list[BaseHandler]:
         CallbackQueryHandler(menu_configuracion, pattern=PAT_TIENDA),
         *catalogo.handlers_navegacion(),
         *pedidos.handlers_navegacion(),
+        *personal.handlers_navegacion(),
+        *entregas.handlers_navegacion(),
     ]
 
 
@@ -496,6 +532,8 @@ def create_bot_app() -> Application:
         )
         conversaciones_catalogo = catalogo.crear_conversaciones(application, _fallbacks_navegacion, comunes)
         conversaciones_pedidos = pedidos.crear_conversaciones(application, _fallbacks_navegacion, comunes)
+        conversaciones_personal = personal.crear_conversaciones(application, _fallbacks_navegacion, comunes)
+        conversaciones_entregas = entregas.crear_conversaciones(application, _fallbacks_navegacion, comunes)
         horarios = ConversationHandler(
             entry_points=[CallbackQueryHandler(horarios_inicio, pattern=PAT_HORARIOS)],
             states={HORARIOS_INPUT: [MessageHandler(_texto(f_horarios), horarios_recibir)]},
@@ -507,6 +545,7 @@ def create_bot_app() -> Application:
             states={
                 MOD_RECOGIDA: [CallbackQueryHandler(modalidades_recogida, pattern=PAT_MOD_RECOGIDA)],
                 MOD_DOMICILIO: [CallbackQueryHandler(modalidades_domicilio, pattern=PAT_MOD_DOMICILIO)],
+                MOD_ASIGNACION: [CallbackQueryHandler(modalidades_asignacion, pattern=PAT_MOD_ASIGNACION)],
                 MOD_MINIMO: [MessageHandler(_texto(f_modalidades), modalidades_minimo)],
             },
             fallbacks=_fallbacks_navegacion(),
@@ -521,7 +560,8 @@ def create_bot_app() -> Application:
 
     # Conversaciones primero; navegación y comandos del cliente después (el receptor de comprobantes
     # va al final para que una foto de un flujo activo la atienda ese flujo); "opción no válida" en el grupo 1.
-    for handler in (registro, *conversaciones_catalogo, *conversaciones_pedidos, horarios, modalidades, zonas, *_fallbacks_navegacion(),
+    for handler in (registro, *conversaciones_catalogo, *conversaciones_pedidos, *conversaciones_personal,
+                    *conversaciones_entregas, horarios, modalidades, zonas, *_fallbacks_navegacion(),
                     *cliente.handlers_cliente()):
         application.add_handler(handler, group=0)
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)
