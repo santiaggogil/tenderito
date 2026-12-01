@@ -1,4 +1,4 @@
-"""Bot de Telegram: registro de tiendas, menú de la tienda y configuración.
+"""Bot de Telegram: registro de tiendas, menú de la tienda, configuración y comandos del cliente.
 
 Despacho de handlers (python-telegram-bot):
   * Grupo 0: en cada grupo solo se ejecuta el PRIMER handler que acepta el update.
@@ -22,7 +22,7 @@ import warnings
 from datetime import time as dtime
 
 from pydantic import ValidationError
-from telegram import Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
     BaseHandler,
@@ -34,7 +34,7 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import catalogo
+from app.bot import catalogo, cliente
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -118,15 +118,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     finally:
         db.close()
     if not tiendas:
-        await update.effective_message.reply_text(
-            "¡Bienvenido! No tienes tiendas registradas.",
-            reply_markup=_teclado([[("Registrar tienda", CB_REG_START)]]),
-        )
+        texto = "¡Bienvenido! Explora las tiendas y haz tu pedido, o registra tu propia tienda."
+        filas = [[("Registrar tienda", CB_REG_START)]]
     else:
-        await update.effective_message.reply_text(
-            "¡Bienvenido! Selecciona una opción:",
-            reply_markup=_teclado([[("Mis tiendas", CB_MIS_TIENDAS)], [("Registrar otra tienda", CB_REG_START)]]),
-        )
+        texto = "¡Bienvenido! Selecciona una opción:"
+        filas = [[("Mis tiendas", CB_MIS_TIENDAS)], [("Registrar otra tienda", CB_REG_START)]]
+    markup = _teclado(filas)
+    if cliente.miniapp_disponible():  # el cliente abre el catálogo (Mini App) desde aquí
+        markup = InlineKeyboardMarkup([[cliente.boton_miniapp()], *markup.inline_keyboard])
+    await update.effective_message.reply_text(texto, reply_markup=markup)
     return ConversationHandler.END
 
 
@@ -515,8 +515,10 @@ def create_bot_app() -> Application:
             name="zonas", **comunes,
         )
 
-    # Conversaciones primero; navegación después; "opción no válida" en el grupo 1.
-    for handler in (registro, *conversaciones_catalogo, horarios, modalidades, zonas, *_fallbacks_navegacion()):
+    # Conversaciones primero; navegación y comandos del cliente después (el receptor de comprobantes
+    # va al final para que una foto de un flujo activo la atienda ese flujo); "opción no válida" en el grupo 1.
+    for handler in (registro, *conversaciones_catalogo, horarios, modalidades, zonas, *_fallbacks_navegacion(),
+                    *cliente.handlers_cliente()):
         application.add_handler(handler, group=0)
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)
     application.add_error_handler(error_handler)

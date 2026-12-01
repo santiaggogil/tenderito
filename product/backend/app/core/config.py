@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     TELEGRAM_WEBHOOK_SECRET: str = Field(...)
     DATABASE_URL: str = "sqlite:///./local.db"
     MINIAPP_URL: str = Field(...)
+    # Opcional: si se define, al arrancar se registra el webhook del bot en esta URL.
+    WEBHOOK_URL: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

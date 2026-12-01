@@ -123,3 +123,88 @@ def agregar_empleado(tienda_admin):
         tienda_admin.commit()
         return 2
     return _crear
+
+
+# ---------------------------------------------------------------- flujo del cliente (lote 3)
+
+LUNES_10AM = __import__("datetime").datetime(2026, 11, 30, 10, 0)  # lunes, hora de Colombia
+
+
+@pytest.fixture
+def reloj(monkeypatch):
+    """Fija la hora local de Colombia (por defecto lunes 10:00). ``reloj(dt)`` la cambia."""
+    from app.services import horario_service
+    estado = {"ahora": LUNES_10AM}
+    monkeypatch.setattr(horario_service, "ahora_local", lambda: estado["ahora"])
+
+    def _fijar(dt):
+        estado["ahora"] = dt
+    return _fijar
+
+
+@pytest.fixture
+def tienda_cliente(tienda_admin, reloj):
+    """Tienda 7 lista para vender y tienda 8 ajena.
+
+    Tienda 7: lunes a sábado 08:00-18:00; recogida y domicilio; pedido mínimo 20.000;
+    zona "Norte" ($5.000). Productos: Arroz (EXISTENCIAS 10, $4.500), Pan (SIMPLE disponible, $500),
+    Leche (SIMPLE agotada, $3.200), Queso (inactivo). Tienda 8: Café ($9.000).
+    """
+    from datetime import time
+    from app.models.catalogo import Producto
+    from app.models.tienda import Categoria, Horario, Tienda, ZonaEnvio
+
+    db = tienda_admin
+    t = db.get(Tienda, 7)
+    t.nombre, t.recogida_tienda, t.domicilio, t.pedido_minimo = "Tienda Doña Rosa", True, True, 20000
+    db.add_all([Horario(tienda_id=7, dia_semana=d, apertura=time(8), cierre=time(18)) for d in range(6)])
+    db.add_all([
+        Tienda(id=8, nombre="Otra Tienda", direccion="X", telefono="1234567", categoria="C"),
+        Categoria(id=1, tienda_id=7, nombre="Granos", orden=1),
+        Categoria(id=2, tienda_id=7, nombre="Lácteos", orden=2),
+        Categoria(id=3, tienda_id=7, nombre="Aseo", orden=3),
+        Categoria(id=9, tienda_id=8, nombre="Bebidas", orden=1),
+        ZonaEnvio(id=1, tienda_id=7, nombre="Norte", tarifa=5000),
+        ZonaEnvio(id=9, tienda_id=8, nombre="Sur", tarifa=1000),
+    ])
+    db.add_all([Horario(tienda_id=8, dia_semana=d, apertura=time(0), cierre=time(23, 59)) for d in range(7)])
+    comunes = dict(foto_file_id="F", descripcion="desc")
+    db.add_all([
+        Producto(id=1, tienda_id=7, categoria_id=1, nombre="Arroz", unidad="kg", precio=4500,
+                 modo_inventario="EXISTENCIAS", existencias=10, umbral_bajo=2, disponible=True, **comunes),
+        Producto(id=2, tienda_id=7, categoria_id=1, nombre="Pan", unidad="unidad", precio=500,
+                 modo_inventario="SIMPLE", disponible=True, **comunes),
+        Producto(id=3, tienda_id=7, categoria_id=2, nombre="Leche", unidad="litro", precio=3200,
+                 modo_inventario="SIMPLE", disponible=False, **comunes),
+        Producto(id=4, tienda_id=7, categoria_id=2, nombre="Queso", unidad="bloque", precio=9000,
+                 modo_inventario="SIMPLE", disponible=True, activo=False, **comunes),
+        Producto(id=5, tienda_id=8, categoria_id=9, nombre="Café", unidad="libra", precio=9000,
+                 modo_inventario="SIMPLE", disponible=True, **comunes),
+    ])
+    db.commit()
+    return db
+
+
+@pytest.fixture
+def como(client):
+    """``como(telegram_id)`` autentica las siguientes peticiones como ese usuario de Telegram."""
+    def _como(telegram_id, nombre="Ana"):
+        app.dependency_overrides[get_current_user] = lambda: {"id": telegram_id, "first_name": nombre, "username": None}
+        return client
+    try:
+        yield _como
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+@pytest.fixture
+def notificaciones(monkeypatch):
+    """Captura los mensajes que el backend enviaría por Telegram: lista de (chat_id, texto)."""
+    from app.services import notificaciones_service
+    enviados = []
+
+    async def falso_enviar(chat_id, texto, bot=None, **kwargs):
+        enviados.append((str(chat_id), texto))
+        return True
+    monkeypatch.setattr(notificaciones_service, "enviar", falso_enviar)
+    return enviados

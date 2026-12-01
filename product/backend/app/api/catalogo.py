@@ -1,4 +1,6 @@
-"""API del catálogo e inventario (HU-06 a HU-10). La lógica vive en los servicios.
+"""API de gestión del catálogo e inventario (HU-06 a HU-10). La lógica vive en los servicios.
+
+Las consultas del cliente (categorías, productos, detalle) están en ``api/cliente.py``.
 
 Editar o desactivar productos se hace desde el bot, que pide confirmación con resumen (AC-068).
 """
@@ -10,10 +12,8 @@ from app.db.session import get_db
 from app.schemas.catalogo import (
     CantidadExistencias, CategoriaResponse, CategoriaUpdate, EstadoDisponibilidad, ProductoCatalogo, ProductoCreate,
 )
-from app.services.catalogo_service import actualizar_categoria, listar_categorias, registrar_producto
-from app.services.inventario_service import (
-    actualizar_disponibilidad, actualizar_existencias, catalogo_tienda, esta_disponible,
-)
+from app.services.catalogo_service import actualizar_categoria, registrar_producto
+from app.services.inventario_service import actualizar_disponibilidad, actualizar_existencias, esta_disponible
 from app.services.tienda_service import obtener_usuario_id
 
 router = APIRouter(prefix="/tiendas", tags=["catalogo"])
@@ -27,21 +27,10 @@ def _catalogo(p) -> ProductoCatalogo:
     )
 
 
-@router.get("/{tienda_id}/categorias", response_model=list[CategoriaResponse])
-def get_categorias(tienda_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
-    return listar_categorias(db, tienda_id)
-
-
 @router.put("/{tienda_id}/categorias/{categoria_id}", response_model=CategoriaResponse)
 def put_categoria(tienda_id: int, categoria_id: int, data: CategoriaUpdate,
                   db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     return actualizar_categoria(db, tienda_id, obtener_usuario_id(db, user["id"]), categoria_id, data)
-
-
-@router.get("/{tienda_id}/productos", response_model=list[ProductoCatalogo])
-def get_productos(tienda_id: int, categoria: int | None = None,
-                  db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
-    return [_catalogo(p) for p in catalogo_tienda(db, tienda_id, categoria)]
 
 
 @router.post("/{tienda_id}/productos", response_model=ProductoCatalogo, status_code=status.HTTP_201_CREATED)

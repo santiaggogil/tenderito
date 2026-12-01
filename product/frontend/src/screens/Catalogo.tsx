@@ -1,0 +1,114 @@
+// RF-015 / RF-016: categorías y búsqueda de productos (AC-035, AC-075, AC-036, AC-037).
+import { useEffect, useState } from "react";
+import { api, ApiError, type Categoria, type Producto } from "../api";
+import { BotonPrincipal } from "../components/BotonesTelegram";
+import { Cargando, Foto, Mensaje, Precio, Vacio } from "../components/Comunes";
+import { useApp } from "../estado";
+import { pesos } from "../logica";
+
+export function Catalogo() {
+  const { tienda, carrito, ir } = useApp();
+  const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [categoria, setCategoria] = useState<number | null>(null);
+  const [q, setQ] = useState("");
+  const [busqueda, setBusqueda] = useState("");
+  const [productos, setProductos] = useState<Producto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tienda) api.categorias(tienda.id).then(setCategorias).catch(() => setCategorias([]));
+  }, [tienda]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setBusqueda(/[\p{L}\p{N}]/u.test(q) ? q.trim() : ""), 300);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    if (!tienda) return;
+    let vigente = true;
+    setProductos(null);
+    setError(null);
+    api
+      .productos(tienda.id, { categoria: busqueda ? null : categoria, q: busqueda || undefined })
+      .then((p) => vigente && setProductos(p))
+      .catch((e) => vigente && setError(e instanceof ApiError ? e.message : "No se pudo cargar el catálogo"));
+    return () => {
+      vigente = false;
+    };
+  }, [tienda, categoria, busqueda]);
+
+  if (!tienda) return null;
+  const nombreCategoria = categorias.find((c) => c.id === categoria)?.nombre;
+  const items = carrito?.cantidad_items ?? 0;
+
+  return (
+    <div className="pantalla">
+      <header className="encabezado">
+        <h1>{tienda.nombre}</h1>
+        <p className={tienda.abierta ? "pista estado-ok" : "pista estado-cerrado"}>
+          ● {tienda.mensaje_horario}
+        </p>
+        {!tienda.abierta && <p className="pista">Puedes explorar y armar tu carrito; confirmarás cuando abra.</p>}
+      </header>
+
+      <div className="buscador">
+        <input type="search" placeholder={`Buscar en ${tienda.nombre}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto" />
+      </div>
+
+      {!busqueda && (
+        <nav className="chips" aria-label="Categorías">
+          <button className={categoria === null ? "chip chip-activo" : "chip"} onClick={() => setCategoria(null)}>
+            Todo
+          </button>
+          {categorias.map((c) => (
+            <button key={c.id} className={categoria === c.id ? "chip chip-activo" : "chip"} onClick={() => setCategoria(c.id)}>
+              {c.nombre}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {error && <Mensaje tipo="error">{error}</Mensaje>}
+      {!productos && !error && <Cargando />}
+
+      {productos && productos.length === 0 && (
+        busqueda ? (
+          <Vacio titulo={`Sin resultados para «${busqueda}»`} detalle="Prueba con otro nombre de producto." />
+        ) : categoria !== null ? (
+          <Vacio
+            titulo={`No hay productos en ${nombreCategoria ?? "esta categoría"}`}
+            accion={<button className="boton-secundario" onClick={() => setCategoria(null)}>Ver todos los productos</button>}
+          />
+        ) : (
+          <Vacio titulo="Esta tienda aún no tiene productos" />
+        )
+      )}
+
+      {productos && productos.length > 0 && (
+        <ul className="grilla">
+          {productos.map((p) => (
+            <li key={p.id}>
+              <button className={p.disponible ? "tarjeta" : "tarjeta tarjeta-agotada"} onClick={() => ir({ tipo: "detalle", productoId: p.id })}>
+                <Foto src={p.foto_url} alt={p.nombre} />
+                <span className="tarjeta-nombre">{p.nombre}</span>
+                <span className="pista">{p.unidad}</span>
+                <span className="tarjeta-pie">
+                  <Precio precio={p.precio} final={p.precio_final} />
+                  {!p.disponible && <span className="etiqueta etiqueta-agotado">Agotado</span>}
+                </span>
+                {p.promocion && <span className="etiqueta etiqueta-promo">{p.promocion}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <BotonPrincipal
+        visible={items > 0}
+        texto={`Ver carrito (${items}) · ${pesos(carrito?.total ?? 0)}`}
+        onClick={() => ir({ tipo: "carrito" })}
+      />
+    </div>
+  );
+}

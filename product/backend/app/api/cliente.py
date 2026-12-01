@@ -1,0 +1,104 @@
+"""API del cliente para la Mini App (RF-014 a RF-019).
+
+Todo exige ``Authorization: tma <initData>`` salvo la foto del producto, que se carga con
+``<img src>`` (el navegador no puede enviar ese header) y solo expone fotos de productos activos.
+"""
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy.orm import Session
+
+from app.core.security import get_current_user
+from app.db.session import get_db
+from app.schemas.pedido import CantidadIn, CheckoutIn, ClienteIn, ItemCarritoIn
+from app.services import carrito_service, exploracion_service, fotos_service, notificaciones_service, pedido_service
+from app.services.cliente_service import datos_cliente, guardar_datos, obtener_o_crear_usuario
+
+router = APIRouter(tags=["cliente"])
+
+
+def usuario_actual(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return obtener_o_crear_usuario(db, user)
+
+
+# ------------------------------------------------------------------ exploración (RF-014 a RF-017)
+
+@router.get("/tiendas")
+def buscar_tiendas(q: str | None = None, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return exploracion_service.buscar_tiendas(db, q)
+
+
+@router.get("/tiendas/{tienda_id}")
+def get_tienda(tienda_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return exploracion_service.info_tienda(db, tienda_id)
+
+
+@router.get("/tiendas/{tienda_id}/categorias")
+def get_categorias(tienda_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return exploracion_service.categorias_tienda(db, tienda_id)
+
+
+@router.get("/tiendas/{tienda_id}/productos")
+def get_productos(tienda_id: int, categoria: int | None = None, q: str | None = None,
+                  db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return exploracion_service.productos_cliente(db, tienda_id, categoria, q)
+
+
+@router.get("/productos/{producto_id}")
+def get_producto(producto_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return exploracion_service.detalle_producto(db, producto_id)
+
+
+@router.get("/productos/{producto_id}/foto")
+async def get_foto(producto_id: int, db: Session = Depends(get_db)):
+    file_id = exploracion_service.obtener_producto_activo(db, producto_id).foto_file_id
+    contenido, tipo = await fotos_service.obtener_foto(file_id)
+    return Response(content=contenido, media_type=tipo, headers={"Cache-Control": "public, max-age=86400"})
+
+
+# ------------------------------------------------------------------ carrito (RF-018)
+
+@router.get("/tiendas/{tienda_id}/carrito")
+def get_carrito(tienda_id: int, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    return carrito_service.ver_carrito(db, usuario.id, tienda_id)
+
+
+@router.post("/tiendas/{tienda_id}/carrito/items")
+def post_item(tienda_id: int, data: ItemCarritoIn, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    return carrito_service.agregar_producto(db, usuario.id, tienda_id, data.producto_id, data.cantidad)
+
+
+@router.put("/tiendas/{tienda_id}/carrito/items/{producto_id}")
+def put_item(tienda_id: int, producto_id: int, data: CantidadIn,
+             db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    return carrito_service.cambiar_cantidad(db, usuario.id, tienda_id, producto_id, data.cantidad)
+
+
+@router.delete("/tiendas/{tienda_id}/carrito/items/{producto_id}")
+def delete_item(tienda_id: int, producto_id: int, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    return carrito_service.quitar_producto(db, usuario.id, tienda_id, producto_id)
+
+
+# ------------------------------------------------------------------ pedido (RF-019)
+
+@router.post("/tiendas/{tienda_id}/pedidos/previsualizar")
+def post_previsualizar(tienda_id: int, data: CheckoutIn, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    return pedido_service.previsualizar(db, tienda_id, usuario.id, data)
+
+
+@router.post("/tiendas/{tienda_id}/pedidos", status_code=status.HTTP_201_CREATED)
+async def post_pedido(tienda_id: int, data: CheckoutIn, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    registrado = pedido_service.registrar_pedido(db, tienda_id, usuario, data)
+    await notificaciones_service.notificar_pedido_registrado(registrado)  # DD-08: un fallo no revierte
+    return {k: v for k, v in registrado.items() if k not in ("destinatarios_tienda", "cliente")}
+
+
+# ------------------------------------------------------------------ datos del cliente (D-13)
+
+@router.get("/cliente")
+def get_cliente(db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    return datos_cliente(db, usuario.id)
+
+
+@router.put("/cliente")
+def put_cliente(data: ClienteIn, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
+    guardar_datos(db, usuario.id, **data.model_dump(exclude_unset=True))
+    return datos_cliente(db, usuario.id)

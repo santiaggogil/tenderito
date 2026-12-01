@@ -76,3 +76,61 @@ Editar o desactivar productos y configurar el modo de inventario se hace desde e
 - **HU**: HU-10 (AC-027, AC-070)
 - **Entrada**: { "disponible": bool }
 - **Errores**: 403 SIN_PERMISO_DISPONIBILIDAD, 409 PRODUCTO_CONTROLA_EXISTENCIAS (modo EXISTENCIAS), 409 PRODUCTO_INACTIVO
+
+## Flujo del cliente – Mini App (lote 3)
+
+Todas exigen `Authorization: tma <initData>` (firma HMAC de Telegram, máx. 24 h), salvo la foto del producto.
+Errores: `{ "code", "message" }`; algunos agregan datos (`problemas`, `cambios`, `resumen`).
+
+### GET /api/v1/tiendas?q=
+- **HU**: HU-14 (AC-033, AC-074). Búsqueda por nombre sin distinguir mayúsculas ni tildes.
+- **Salida**: [{ "id", "nombre", "direccion", "categoria", "abierta": bool, "mensaje_horario" }] (lista vacía si no hay coincidencias)
+- **Errores**: 422 BUSQUEDA_INVALIDA (término vacío o solo símbolos, CL-07)
+
+### GET /api/v1/tiendas/{tienda_id}
+- **HU**: HU-14 (AC-034). Datos para catálogo y checkout.
+- **Salida**: { "id", "nombre", "direccion", "telefono", "categoria", "recogida", "domicilio", "pedido_minimo": int, "zonas": [{ "id", "nombre", "tarifa" }], "abierta", "mensaje_horario", "proximo_horario", "horarios": [str] }
+
+### GET /api/v1/tiendas/{tienda_id}/categorias
+- **HU**: HU-15 (AC-035, AC-075). En orden de despliegue.
+- **Salida**: [{ "id", "nombre", "orden", "tiene_productos": bool }]
+
+### GET /api/v1/tiendas/{tienda_id}/productos?categoria=&q=
+- **HU**: HU-15, HU-16 (AC-035, AC-036, AC-037). Solo productos activos; los agotados aparecen con `disponible: false`.
+- **Salida**: [{ "id", "tienda_id", "categoria_id", "nombre", "descripcion", "unidad", "precio", "precio_final", "promocion", "modo_inventario", "existencias", "disponible", "agregable", "max_cantidad", "foto_url" }]
+- **Errores**: 404 CATEGORIA_NO_ENCONTRADA (categoría de otra tienda), 422 BUSQUEDA_INVALIDA
+
+### GET /api/v1/productos/{producto_id}
+- **HU**: HU-17 (AC-038, AC-076). Igual que arriba + "categoria", "mensaje_disponibilidad".
+- **Errores**: 404 PRODUCTO_NO_ENCONTRADO (inexistente o inactivo)
+
+### GET /api/v1/productos/{producto_id}/foto  (pública)
+- Descarga la foto de Telegram por su file_id (DD-04) y la devuelve como imagen, con caché. Solo productos activos.
+- **Errores**: 404 / 503 FOTO_NO_DISPONIBLE
+
+### Carrito (HU-18: AC-039, AC-040, AC-077)
+- `GET /api/v1/tiendas/{tienda_id}/carrito`
+- `POST /api/v1/tiendas/{tienda_id}/carrito/items` { "producto_id", "cantidad" } — suma a lo que ya había
+- `PUT /api/v1/tiendas/{tienda_id}/carrito/items/{producto_id}` { "cantidad" } — 0 quita
+- `DELETE /api/v1/tiendas/{tienda_id}/carrito/items/{producto_id}`
+- **Salida**: { "tienda_id", "items": [{ "producto_id", "nombre", "unidad", "foto_url", "precio_unitario", "precio_referencia", "cantidad", "subtotal", "descuento", "promocion", "max_cantidad", "problema" }], "cantidad_items", "subtotal", "descuento", "total", "expirado", "mensaje_expirado", "puede_continuar" }
+- Un carrito por usuario y tienda; no reserva existencias; se vacía tras 24 h sin modificaciones (evaluado al acceder; `expirado: true` una vez).
+- **Errores**: 409 PRODUCTO_AGOTADO, 409 EXISTENCIAS_INSUFICIENTES, 404 PRODUCTO_NO_ENCONTRADO (incluye productos de otra tienda), 404 ITEM_NO_ENCONTRADO, 422 CANTIDAD_INVALIDA, 404 TIENDA_NO_ENCONTRADA
+
+### POST /api/v1/tiendas/{tienda_id}/pedidos/previsualizar
+- **HU**: HU-19 (AC-041, AC-042, AC-078, AC-080, AC-081, AC-082)
+- **Entrada (checkout)**: { "modalidad": "RECOGIDA"|"DOMICILIO", "zona_id"?, "direccion"?, "nombre"?, "telefono"?, "medio_pago": "EFECTIVO"|"TRANSFERENCIA", "observaciones"? } — los datos omitidos se toman de los guardados.
+- **Salida**: { "resumen": { "items", "subtotal", "descuento", "costo_domicilio", "total", "modalidad", "medio_pago", "zona" }, "problemas": [{ "code", "message" }], "cambios": [{ "producto_id", "tipo", "antes", "despues", "mensaje" }], "puede_confirmar", "carrito_expirado", "requiere_autorizacion", "texto_autorizacion", "version_autorizacion", "requiere_comprobante", "datos_cliente" }
+- Problemas posibles: CARRITO_VACIO, PRODUCTO_NO_DISPONIBLE, MODALIDAD_INVALIDA, MODALIDAD_NO_DISPONIBLE, ZONA_REQUERIDA, ZONA_NO_ENCONTRADA, MEDIO_PAGO_INVALIDO, DATOS_REQUERIDOS, TELEFONO_INVALIDO, TIENDA_CERRADA (con próximo horario), PEDIDO_MINIMO (con valor faltante).
+
+### POST /api/v1/tiendas/{tienda_id}/pedidos
+- **HU**: HU-19 (AC-079, AC-083, AC-084)
+- **Entrada**: checkout + { "acepta_autorizacion": bool, "esperado": { "items": [{ "producto_id", "cantidad", "precio_unitario", "descuento" }], "costo_domicilio", "total" } } (el resumen que el cliente confirmó)
+- **Salida (201)**: { "pedido_id", "estado": "REGISTRADO", "tienda_id", "tienda", "creado_en", "modalidad", "medio_pago", "subtotal", "descuento", "costo_domicilio", "total", "requiere_comprobante", "items", "direccion_entrega", "zona", "observaciones" }
+- Revalida todo (DD-06). Crea items con copia de nombre y precio, `historial_estado` (null → REGISTRADO, responsable = cliente) y vacía el carrito. Notifica por el bot al cliente y al administrador/empleados con perm_pedidos (D-24); un fallo de envío no revierte el pedido (DD-08). Con transferencia, el bot pide la foto del comprobante en el chat y guarda su file_id.
+- **Errores**: 409 PEDIDO_CAMBIOS (+ "cambios" y "resumen" nuevos: confirmar de nuevo), 409 CARRITO_EXPIRADO, 422 AUTORIZACION_REQUERIDA (no registra y conserva el carrito), 422 RESUMEN_REQUERIDO, y cualquiera de los problemas de previsualizar (409 TIENDA_CERRADA, 422 PEDIDO_MINIMO, …) con la lista completa en "problemas".
+
+### GET / PUT /api/v1/cliente
+- **HU**: HU-19 (AC-078, D-13). Datos guardados para precargar y editar.
+- **PUT entrada**: { "nombre"?, "telefono"?, "direccion"?, "zona_id"? }
+- **Salida**: { "nombre", "telefono", "direccion", "zona_id", "autorizacion_vigente", "version_autorizacion", "texto_autorizacion" }
