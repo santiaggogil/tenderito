@@ -14,6 +14,7 @@ from app.schemas.catalogo import (
 )
 from app.services.catalogo_service import actualizar_categoria, registrar_producto
 from app.services.inventario_service import actualizar_disponibilidad, actualizar_existencias, esta_disponible
+from app.services import alertas_service, notificaciones_service
 from app.services.tienda_service import obtener_usuario_id
 
 router = APIRouter(prefix="/tiendas", tags=["catalogo"])
@@ -40,10 +41,12 @@ def post_producto(tienda_id: int, data: ProductoCreate,
 
 
 @router.put("/{tienda_id}/productos/{producto_id}/existencias", response_model=ProductoCatalogo)
-def put_existencias(tienda_id: int, producto_id: int, data: CantidadExistencias,
-                    db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+async def put_existencias(tienda_id: int, producto_id: int, data: CantidadExistencias,
+                          db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     usuario_id = obtener_usuario_id(db, user["id"])
-    return _catalogo(actualizar_existencias(db, tienda_id, usuario_id, producto_id, data.existencias))
+    respuesta = _catalogo(actualizar_existencias(db, tienda_id, usuario_id, producto_id, data.existencias))
+    await notificaciones_service.notificar_alertas(alertas_service.tomar(db))  # HU-11 (DD-08: no revierte)
+    return respuesta
 
 
 @router.put("/{tienda_id}/productos/{producto_id}/disponibilidad", response_model=ProductoCatalogo)

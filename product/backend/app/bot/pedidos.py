@@ -22,7 +22,7 @@ from app.models.pedido import (
     CANCELADO, CONFIRMADO, DESPACHADO, DOMICILIO, EN_PREPARACION, ENTREGADO, LISTO, RECHAZADO, REGISTRADO,
     TRANSFERENCIA,
 )
-from app.services import notificaciones_service, pedido_service
+from app.services import alertas_service, notificaciones_service, pedido_service
 from app.services.catalogo_service import limpiar
 from app.services.pedido_service import CLIENTE, NOMBRE_MODALIDAD, NOMBRE_PAGO, TIENDA, pesos
 from app.services.tienda_service import obtener_usuario_id
@@ -190,6 +190,7 @@ async def _aplicar(update: Update, context, t: int, p: int, destino: str, motivo
     try:
         info = pedido_service.cambiar_estado(
             db, p, destino, TIENDA, obtener_usuario_id(db, update.effective_user.id), motivo=motivo, tienda_id=t)
+        alertas = alertas_service.tomar(db)
     except Exception as e:  # noqa: BLE001
         return await _error(update, e, "cambiar estado del pedido",
                             [[("👁 Ver pedido", cb_pedido(t, p))], [("⬅️ Pedidos", cb_pedidos(t))]])
@@ -205,6 +206,7 @@ async def _aplicar(update: Update, context, t: int, p: int, destino: str, motivo
     texto += "\nSe avisó al cliente."
     await responder(update, texto, teclado([[("👁 Ver pedido", cb_pedido(t, p))], [("⬅️ Pedidos", cb_pedidos(t))]]))
     await notificaciones_service.notificar_cambio_estado(info, bot=context.bot)  # HU-27
+    await notificaciones_service.notificar_alertas(alertas, bot=context.bot)     # HU-11
     return ConversationHandler.END
 
 

@@ -1,7 +1,8 @@
-"""Clientes y privacidad (CMP-07): identidad por Telegram (D-13) y autorización Ley 1581 (D-28)."""
+"""Clientes y privacidad (CMP-07): identidad por Telegram (D-13), autorización Ley 1581 (D-28) y
+consulta, actualización y eliminación de datos personales (RF-029, D-29, D-30, CL-11)."""
 from sqlalchemy.orm import Session
 
-from app.models.pedido import AutorizacionDatos, Cliente, utc_ahora
+from app.models.pedido import CANCELADO, ENTREGADO, RECHAZADO, AutorizacionDatos, Cliente, Pedido, utc_ahora
 from app.models.tienda import Usuario, ZonaEnvio
 from app.services.catalogo_service import error, limpiar
 
@@ -43,6 +44,8 @@ def tiene_autorizacion(db: Session, cliente: Cliente | None) -> bool:
 def datos_cliente(db: Session, usuario_id: int) -> dict:
     """Datos guardados para precargar el checkout (AC-078)."""
     c = obtener_cliente(db, usuario_id)
+    if c is not None and c.anonimizado:
+        c = None  # datos eliminados (D-30): nada que precargar
     return {
         "nombre": c.nombre if c else None,
         "telefono": c.telefono if c else None,
@@ -82,6 +85,12 @@ def guardar_datos(
         if db.get(ZonaEnvio, zona_id) is None:
             raise error(404, "ZONA_NO_ENCONTRADA", "La zona no existe")
         cliente.zona_id = zona_id
+    if cliente.anonimizado:  # vuelve a dar datos después de eliminarlos: solo cuenta lo nuevo
+        cliente.anonimizado = False
+        enviados = {"nombre": nombre, "telefono": telefono, "direccion": direccion, "zona_id": zona_id}
+        for campo, valor in enviados.items():
+            if valor is None:
+                setattr(cliente, campo, None)
     cliente.actualizado_en = utc_ahora()
     db.flush()
     if commit:
@@ -94,3 +103,45 @@ def registrar_autorizacion(db: Session, cliente: Cliente) -> AutorizacionDatos:
     autorizacion = AutorizacionDatos(cliente_id=cliente.id, version_texto=VERSION_AUTORIZACION, aceptada_en=utc_ahora())
     db.add(autorizacion)
     return autorizacion
+
+
+# ------------------------------------------------------------------ eliminación (AC-061, AC-096)
+
+ESTADOS_FINALES = (ENTREGADO, CANCELADO, RECHAZADO)
+NOMBRE_ANONIMO = "Cliente anónimo"
+
+
+def pedidos_en_curso(db: Session, cliente: Cliente) -> list[int]:
+    return [pid for (pid,) in db.query(Pedido.id).filter(
+        Pedido.cliente_id == cliente.id, Pedido.estado.notin_(ESTADOS_FINALES)).order_by(Pedido.id).all()]
+
+
+def verificar_eliminable(db: Session, usuario_id: int) -> Cliente:
+    """CL-11 / AC-096: no se eliminan los datos mientras haya pedidos sin terminar."""
+    cliente = obtener_cliente(db, usuario_id)
+    if cliente is None or cliente.anonimizado:
+        raise error(404, "SIN_DATOS", "No tenemos datos personales tuyos guardados")
+    en_curso = pedidos_en_curso(db, cliente)
+    if en_curso:
+        exc = error(409, "ELIMINACION_BLOQUEADA",
+                    f"No podemos eliminar tus datos todavía: tienes {len(en_curso)} pedido(s) en curso "
+                    f"({', '.join(f'#{p}' for p in en_curso)}). Podrás hacerlo cuando estén Entregados, "
+                    "Cancelados o Rechazados.")
+        exc.detail["pedidos"] = en_curso
+        raise exc
+    return cliente
+
+
+def eliminar_datos(db: Session, usuario_id: int) -> dict:
+    """AC-061 / D-30: anonimiza nombre, teléfono y dirección; los pedidos se conservan para reportes."""
+    cliente = verificar_eliminable(db, usuario_id)
+    cliente.nombre, cliente.telefono, cliente.direccion, cliente.zona_id = NOMBRE_ANONIMO, None, None, None
+    cliente.anonimizado = True
+    cliente.actualizado_en = utc_ahora()
+    pedidos = db.query(Pedido).filter(Pedido.cliente_id == cliente.id).all()
+    for p in pedidos:  # copias de datos personales dentro de los pedidos
+        if p.direccion_entrega:
+            p.direccion_entrega = "(dato eliminado)"
+        p.observaciones = None
+    db.commit()
+    return {"pedidos_conservados": len(pedidos)}

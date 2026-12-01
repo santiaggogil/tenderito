@@ -375,7 +375,7 @@ def test_bot_catalogo_abre_la_mini_app(bot_env, tienda_cliente, monkeypatch):
     process(_comando("/start"))
     filas = api["log"][-1]["reply_markup"].inline_keyboard
     assert filas[0][0].web_app.url == "https://demo.trycloudflare.com/app/"
-    assert [b.callback_data for fila in filas[1:] for b in fila] == ["mis_tiendas", "reg_start", "inv_codigo"]
+    assert [b.callback_data for fila in filas[1:] for b in fila] == ["mis_tiendas", "reg_start", "md_ver", "inv_codigo"]
     process(_comando("/mis_pedidos"))
     assert "Aún no tienes pedidos" in ultimo(api)[0]  # lote 4: /mis_pedidos ya funciona
 

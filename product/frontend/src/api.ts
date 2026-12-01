@@ -44,6 +44,8 @@ export interface Producto {
   precio: number;
   precio_final: number;
   promocion: string | null;
+  /** Promociones vigentes del producto, incluidas las que tienen condiciones (lote 6). */
+  promociones?: string[];
   disponible: boolean;
   agregable: boolean;
   max_cantidad: number | null;

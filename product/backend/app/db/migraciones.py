@@ -24,6 +24,7 @@ COLUMNAS: list[tuple[str, str, str]] = [
     ("invitaciones", "expira_en", "TIMESTAMP"),
     ("invitaciones", "usada_por", "INTEGER REFERENCES usuarios(id)"),
     ("invitaciones", "usada_en", "TIMESTAMP"),
+    ("productos", "nivel_alerta", "VARCHAR"),
 ]
 
 

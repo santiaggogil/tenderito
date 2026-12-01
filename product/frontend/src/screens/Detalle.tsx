@@ -4,7 +4,7 @@ import { api, ApiError, type Producto } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cantidad, Cargando, Foto, Mensaje, Precio } from "../components/Comunes";
 import { useApp } from "../estado";
-import { limitarCantidad, maximoPermitido, pesos } from "../logica";
+import { ahorro, limitarCantidad, maximoPermitido, pesos, promocionesAdicionales } from "../logica";
 import { vibrar } from "../telegram";
 
 export function Detalle({ productoId }: { productoId: number }) {
@@ -50,6 +50,17 @@ export function Detalle({ productoId }: { productoId: number }) {
           <Precio precio={producto.precio} final={producto.precio_final} />
         </p>
         {producto.promocion && <span className="etiqueta etiqueta-promo">{producto.promocion}</span>}
+        {ahorro(producto.precio, producto.precio_final) && (
+          <span className="texto-ok">{ahorro(producto.precio, producto.precio_final)}</span>
+        )}
+        {promocionesAdicionales(producto.promocion, producto.promociones).length > 0 && (
+          <div className="promos">
+            <span className="pista">Promociones disponibles (se aplican en el carrito si cumples la condición):</span>
+            <ul>
+              {promocionesAdicionales(producto.promocion, producto.promociones).map((p) => <li key={p}>🏷 {p}</li>)}
+            </ul>
+          </div>
+        )}
         {producto.descripcion && <p className="detalle-descripcion">{producto.descripcion}</p>}
 
         {producto.agregable ? (

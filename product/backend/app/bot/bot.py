@@ -34,7 +34,7 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import catalogo, cliente, entregas, pedidos, personal
+from app.bot import catalogo, cliente, entregas, misdatos, pedidos, personal, promociones, reportes
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -132,6 +132,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         filas = [[("Mis tiendas", CB_MIS_TIENDAS)], [("Registrar otra tienda", CB_REG_START)]]
     if es_domiciliario:
         filas.insert(0, [("🛵 Mis entregas", entregas.CB_ENT_LISTA)])
+    filas.append([("👤 Mis datos", misdatos.CB_MD_VER)])
     filas.append([("🔑 Tengo un código de invitación", personal.CB_TENGO_CODIGO)])
     markup = _teclado(filas)
     if cliente.miniapp_disponible():  # el cliente abre el catálogo (Mini App) desde aquí
@@ -182,7 +183,8 @@ async def menu_configuracion(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if "disponibilidad" in permisos:
         filas += [[("📦 Disponibilidad y existencias", f"conf_disponibilidad_{tienda_id}")]]
     if "configuracion" in permisos:
-        filas += [[("👥 Personal", f"conf_personal_{tienda_id}")]]
+        filas += [[("👥 Personal", f"conf_personal_{tienda_id}"), ("🏷 Promociones", f"conf_promos_{tienda_id}")]]
+        filas += [[("📊 Historial y reportes", f"conf_hist_{tienda_id}")]]
         filas += [
             [("Horarios", f"conf_horarios_{tienda_id}")],
             [("Modalidades y pedido mínimo", f"conf_modalidades_{tienda_id}")],
@@ -501,6 +503,9 @@ def _fallbacks_navegacion() -> list[BaseHandler]:
         *pedidos.handlers_navegacion(),
         *personal.handlers_navegacion(),
         *entregas.handlers_navegacion(),
+        *promociones.handlers_navegacion(),
+        *misdatos.handlers_navegacion(),
+        *reportes.handlers_navegacion(),
     ]
 
 
@@ -534,6 +539,11 @@ def create_bot_app() -> Application:
         conversaciones_pedidos = pedidos.crear_conversaciones(application, _fallbacks_navegacion, comunes)
         conversaciones_personal = personal.crear_conversaciones(application, _fallbacks_navegacion, comunes)
         conversaciones_entregas = entregas.crear_conversaciones(application, _fallbacks_navegacion, comunes)
+        conversaciones_lote6 = [
+            *promociones.crear_conversaciones(application, _fallbacks_navegacion, comunes),
+            *misdatos.crear_conversaciones(application, _fallbacks_navegacion, comunes),
+            *reportes.crear_conversaciones(application, _fallbacks_navegacion, comunes),
+        ]
         horarios = ConversationHandler(
             entry_points=[CallbackQueryHandler(horarios_inicio, pattern=PAT_HORARIOS)],
             states={HORARIOS_INPUT: [MessageHandler(_texto(f_horarios), horarios_recibir)]},
@@ -561,7 +571,7 @@ def create_bot_app() -> Application:
     # Conversaciones primero; navegación y comandos del cliente después (el receptor de comprobantes
     # va al final para que una foto de un flujo activo la atienda ese flujo); "opción no válida" en el grupo 1.
     for handler in (registro, *conversaciones_catalogo, *conversaciones_pedidos, *conversaciones_personal,
-                    *conversaciones_entregas, horarios, modalidades, zonas, *_fallbacks_navegacion(),
+                    *conversaciones_entregas, *conversaciones_lote6, horarios, modalidades, zonas, *_fallbacks_navegacion(),
                     *cliente.handlers_cliente()):
         application.add_handler(handler, group=0)
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)

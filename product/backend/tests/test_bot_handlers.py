@@ -83,7 +83,7 @@ def test_start_admin_muestra_mis_tiendas_y_registrar(bot_env, tienda_admin):
                                              "entities": [{"type": "bot_command", "offset": 0, "length": 6}]}})
     kwargs = api["send"].await_args.kwargs
     botones = [b.callback_data for fila in kwargs["reply_markup"].inline_keyboard for b in fila]
-    assert botones == ["mis_tiendas", "reg_start", "inv_codigo"]
+    assert botones == ["mis_tiendas", "reg_start", "md_ver", "inv_codigo"]
 
 
 def test_error_de_negocio_muestra_solo_message():

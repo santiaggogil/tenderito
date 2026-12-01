@@ -94,3 +94,25 @@ describe("cliente HTTP", () => {
     expect(error.code).toBe("SIN_CONEXION");
   });
 });
+
+describe("promociones (lote 6)", () => {
+  it("muestra el ahorro solo si hay descuento", async () => {
+    const { ahorro } = await import("./logica");
+    expect(ahorro(4500, 4050)).toBe("Ahorras $450 (10%)");
+    expect(ahorro(4500, 4500)).toBeNull();
+    expect(ahorro(0, 0)).toBeNull();
+  });
+
+  it("lista aparte las promociones condicionadas, sin repetir la aplicada", async () => {
+    const { promocionesAdicionales } = await import("./logica");
+    expect(promocionesAdicionales("-10%", ["-10%", "-20% (desde 3 unidades)"])).toEqual(["-20% (desde 3 unidades)"]);
+    expect(promocionesAdicionales(null, undefined)).toEqual([]);
+  });
+
+  it("describe el descuento por línea (AC-032: uno solo, el de mayor beneficio)", async () => {
+    const { descuentoLinea } = await import("./logica");
+    expect(descuentoLinea(900, "-20%")).toBe("−$900 · -20%");
+    expect(descuentoLinea(0, "-20%")).toBeNull();
+    expect(descuentoLinea(500, null)).toBe("−$500");
+  });
+});

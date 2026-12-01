@@ -70,9 +70,10 @@ def problema_item(p: Producto | None, cantidad: int) -> str | None:
 
 def representar(db: Session, carrito: Carrito | None, tienda_id: int, expirado: bool = False) -> dict:
     lineas, subtotal, descuento = [], 0, 0
-    for item in items_de(db, carrito):
-        p = db.get(Producto, item.producto_id)
-        promo = calcular_promocion(db, p, item.cantidad)
+    items = [(item, db.get(Producto, item.producto_id)) for item in items_de(db, carrito)]
+    subtotal_pedido = sum(p.precio * item.cantidad for item, p in items)  # para "valor mínimo del pedido" (D-10a)
+    for item, p in items:
+        promo = calcular_promocion(db, p, item.cantidad, subtotal_pedido)
         linea_subtotal = p.precio * item.cantidad
         linea_descuento = promo.descuento_unitario * item.cantidad
         subtotal += linea_subtotal
@@ -112,7 +113,8 @@ def agregar_producto(db: Session, usuario_id: int, tienda_id: int, producto_id: 
     if total > MAX_CANTIDAD:
         raise error(422, "CANTIDAD_INVALIDA", f"La cantidad máxima por producto es {MAX_CANTIDAD}")
     validar_agregable_al_carrito(p, total)
-    precio_visto = max(p.precio - calcular_promocion(db, p, total).descuento_unitario, 0)
+    otros = sum(db.get(Producto, i.producto_id).precio * i.cantidad for i in items_de(db, carrito) if i.producto_id != p.id)
+    precio_visto = max(p.precio - calcular_promocion(db, p, total, otros + p.precio * total).descuento_unitario, 0)
     if item:
         item.cantidad = total
     else:

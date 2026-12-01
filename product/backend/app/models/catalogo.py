@@ -31,6 +31,8 @@ class Producto(Base):
     disponible = Column(Boolean, nullable=False, default=True)
     umbral_bajo = Column(Integer, nullable=True)
     activo = Column(Boolean, nullable=False, default=True)
+    # Último nivel alertado (None, "BAJO", "AGOTADO"): evita repetir la alerta (D-07, AC-028, AC-071).
+    nivel_alerta = Column(String, nullable=True)
     creado_en = Column(DateTime, nullable=False, default=func.now())
     actualizado_en = Column(DateTime, nullable=False, default=func.now(), onupdate=func.now())
     __table_args__ = (

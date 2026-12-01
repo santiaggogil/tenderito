@@ -1,6 +1,24 @@
 // Lógica pura de la Mini App (probada con vitest).
 import type { Checkout, TiendaInfo } from "./api";
 
+/** "Ahorras $X (Y%)" cuando hay precio con descuento; null si no hay ahorro. */
+export function ahorro(precio: number, final: number): string | null {
+  if (final >= precio || precio <= 0) return null;
+  const pct = Math.round(((precio - final) * 100) / precio);
+  return `Ahorras ${pesos(precio - final)} (${pct}%)`;
+}
+
+/** Promociones a mostrar aparte de la ya aplicada al precio (p. ej. las que piden cantidad mínima). */
+export function promocionesAdicionales(aplicada: string | null, todas: string[] | undefined): string[] {
+  return (todas ?? []).filter((p) => p !== aplicada);
+}
+
+/** Texto del descuento de una línea del carrito o del resumen. */
+export function descuentoLinea(descuento: number, promocion: string | null): string | null {
+  if (descuento <= 0) return null;
+  return `−${pesos(descuento)}${promocion ? ` · ${promocion}` : ""}`;
+}
+
 export function pesos(valor: number): string {
   return "$" + Math.round(valor).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }

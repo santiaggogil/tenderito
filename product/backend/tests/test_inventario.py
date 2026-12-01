@@ -223,8 +223,11 @@ def test_ac_026_bot_empleado_actualiza_existencias(bot_env, prods, agregar_emple
     process(_callback(f"disp_ver_{T}_{arroz}", TG_EMPLEADO))
     assert "10 kg" in ultimo(api)[0]
     process(_texto("2", TG_EMPLEADO))
-    texto, _ = ultimo(api)
-    assert texto.startswith("✅") and "umbral" in texto  # 2 <= umbral 3
+    texto = next(m["text"] for m in api["log"] if m.get("text", "").startswith("✅ Existencias de"))
+    assert "umbral" in texto  # 2 <= umbral 3
+    # HU-11 (lote 6): alerta al administrador y al empleado con permiso de disponibilidad.
+    alertados = {str(m.get("chat_id")) for m in api["log"] if "Existencias bajas" in m.get("text", "")}
+    assert alertados == {"123", "456"}
     assert _p(db, arroz).existencias == 2
 
 

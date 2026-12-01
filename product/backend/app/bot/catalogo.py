@@ -24,6 +24,7 @@ from app.models.tienda import Categoria
 from app.schemas.catalogo import CategoriaUpdate, InventarioConfig, ProductoCreate, ProductoUpdate
 from app.schemas.tienda import CategoriaCreate
 from app.services import catalogo_service as cat_srv
+from app.services import alertas_service, notificaciones_service
 from app.services import inventario_service as inv_srv
 from app.services.tienda_service import obtener_usuario_id
 
@@ -892,6 +893,7 @@ async def _inventario_guardar(update: Update, context):
             resumen = f"• Modo: Existencias\n• Existencias: {p.existencias} {p.unidad}\n• Umbral bajo: {p.umbral_bajo}"
         else:
             resumen = f"• Modo: Simplificado\n• Estado: {'Disponible' if p.disponible else 'Agotado'}"
+        alertas = alertas_service.tomar(db)
     except Exception as e:  # noqa: BLE001
         await responder(update, texto_error(e, "configurar inventario"),
                         teclado([[("🔁 Intentar de nuevo", f"inv_modo_{t}_{inv.get('p')}")], [("🛒 Productos", cb_productos(t))]]))
@@ -902,6 +904,7 @@ async def _inventario_guardar(update: Update, context):
         update, f"✅ Inventario de «{inv['nombre']}» configurado:\n{resumen}",
         teclado([[("👁 Ver producto", cb_producto(t, inv["p"]))], [("🛒 Productos", cb_productos(t))]]),
     )
+    await notificaciones_service.notificar_alertas(alertas, bot=context.bot)
     return ConversationHandler.END
 
 
@@ -981,6 +984,7 @@ async def disponibilidad_cantidad(update: Update, context: ContextTypes.DEFAULT_
         # En modo simplificado el servicio rechaza la cantidad (AC-069).
         p = inv_srv.actualizar_existencias(db, t, obtener_usuario_id(db, update.effective_user.id), info["p"], cantidad)
         existencias, umbral = p.existencias, p.umbral_bajo
+        alertas = alertas_service.tomar(db)
     except Exception as e:  # noqa: BLE001
         await update.message.reply_text(texto_error(e, "actualizar existencias"), reply_markup=volver)
         return DISP_VALOR
@@ -991,7 +995,9 @@ async def disponibilidad_cantidad(update: Update, context: ContextTypes.DEFAULT_
         texto += "\n⚠️ Quedó agotado: no se podrá agregar a nuevos carritos."
     elif umbral is not None and existencias <= umbral:
         texto += f"\n⚠️ Está en o por debajo del umbral de existencias bajas ({umbral})."
-    return await _fin_disponibilidad(update, context, texto)
+    resultado = await _fin_disponibilidad(update, context, texto)
+    await notificaciones_service.notificar_alertas(alertas, bot=context.bot)
+    return resultado
 
 
 async def disponibilidad_estado(update: Update, context: ContextTypes.DEFAULT_TYPE):

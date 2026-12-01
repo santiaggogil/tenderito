@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.catalogo import MODO_EXISTENCIAS, MODO_SIMPLE, MODOS_INVENTARIO, Producto
 from app.models.tienda import Categoria
 from app.schemas.catalogo import InventarioConfig
+from app.services import alertas_service
 from app.services.auth_service import verificar_acceso
 from app.services.catalogo_service import error, obtener_producto, registrar_cambio
 
@@ -58,6 +59,7 @@ def configurar_inventario(
         detalle = f"{modo} ({'disponible' if data.disponible else 'agotado'})"
     producto.modo_inventario = modo
     registrar_cambio(db, producto.id, user_id, "modo_inventario", anterior, detalle)
+    alertas_service.evaluar(db, producto)  # AC-028 / AC-071
     db.commit()
     return producto
 
@@ -73,6 +75,7 @@ def actualizar_existencias(db: Session, tienda_id: int, user_id: int, producto_i
     cantidad = _cantidad_valida(cantidad, "La cantidad")
     registrar_cambio(db, producto.id, user_id, "existencias", producto.existencias, cantidad)
     producto.existencias, producto.disponible = cantidad, cantidad > 0
+    alertas_service.evaluar(db, producto)  # AC-028 / AC-071
     db.commit()
     return producto
 

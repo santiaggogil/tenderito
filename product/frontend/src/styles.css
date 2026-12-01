@@ -50,6 +50,9 @@ h1 { font-size: 21px; margin: 0; }
 .estado-cerrado { color: var(--peligro); }
 .texto-error { color: var(--peligro); font-size: 13px; }
 .texto-aviso { color: var(--aviso); font-size: 13px; }
+.texto-ok { color: var(--ok); font-size: 13px; }
+.linea-descuento { display: block; }
+.promos ul { margin: 4px 0 0; padding-left: 4px; list-style: none; }
 
 .pantalla { padding: 12px 14px calc(88px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
 .encabezado { padding: 6px 2px 12px; display: flex; flex-direction: column; gap: 4px; }

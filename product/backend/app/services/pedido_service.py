@@ -31,6 +31,7 @@ from app.models.tienda import RolTienda, Tienda, Usuario, ZonaEnvio
 from app.schemas.pedido import CheckoutIn
 from app.services import horario_service
 from app.services.carrito_service import items_de, obtener_carrito, problema_item, vaciar
+from app.services import alertas_service
 from app.services.auth_service import verificar_acceso
 from app.services.catalogo_service import error, limpiar, registrar_cambio
 from app.services.cliente_service import (
@@ -79,9 +80,10 @@ def _calcular(db: Session, tienda_id: int, usuario_id: int, datos: CheckoutIn, c
     calc = Calculo(tienda=tienda, carrito=carrito)
 
     # --- líneas, revalidando precio, promoción y disponibilidad actuales (DD-06)
-    for item in items_de(db, carrito):
-        p = db.get(Producto, item.producto_id)
-        promo = calcular_promocion(db, p, item.cantidad)
+    items = [(item, db.get(Producto, item.producto_id)) for item in items_de(db, carrito)]
+    subtotal_pedido = sum(p.precio * item.cantidad for item, p in items)  # condición de valor mínimo (D-10a)
+    for item, p in items:
+        promo = calcular_promocion(db, p, item.cantidad, subtotal_pedido)
         linea = {
             "producto_id": p.id, "nombre": p.nombre, "unidad": p.unidad, "cantidad": item.cantidad,
             "precio_unitario": p.precio, "descuento": promo.descuento_unitario * item.cantidad,
@@ -126,7 +128,7 @@ def _calcular(db: Session, tienda_id: int, usuario_id: int, datos: CheckoutIn, c
 
     # --- datos del cliente: lo enviado, o lo guardado (precarga, D-13 / AC-078)
     cliente = obtener_cliente(db, usuario_id)
-    guardado = lambda campo: getattr(cliente, campo) if cliente else None  # noqa: E731
+    guardado = lambda campo: getattr(cliente, campo) if cliente and not cliente.anonimizado else None  # noqa: E731
     calc.datos = {
         "nombre": limpiar(datos.nombre) if datos.nombre is not None else guardado("nombre"),
         "telefono": limpiar(datos.telefono) if datos.telefono is not None else guardado("telefono"),
@@ -461,6 +463,7 @@ def _descontar_existencias(db: Session, pedido: Pedido, usuario_id: int) -> None
         if (p.existencias or 0) < cantidad:
             nombre, quedan, unidad = p.nombre, p.existencias or 0, p.unidad
             db.rollback()
+            alertas_service.descartar(db)
             raise error(409, "EXISTENCIAS_INSUFICIENTES",
                         f"No hay existencias suficientes de «{nombre}»: el pedido tiene {cantidad} {unidad} y quedan "
                         f"{quedan}. Actualiza el inventario o rechaza el pedido indicando el motivo.")
@@ -468,6 +471,7 @@ def _descontar_existencias(db: Session, pedido: Pedido, usuario_id: int) -> None
         p.existencias = antes - cantidad
         p.disponible = p.existencias > 0
         registrar_cambio(db, p.id, usuario_id, "existencias", antes, p.existencias)
+        alertas_service.evaluar(db, p)  # AC-028: la venta confirmada puede dejarlo bajo o agotado
         db.add(MovimientoExistencias(pedido_id=pedido.id, producto_id=p.id, tipo=DESCUENTO, cantidad=cantidad,
                                      usuario_id=usuario_id))
 
@@ -486,6 +490,7 @@ def _reintegrar_existencias(db: Session, pedido: Pedido, usuario_id: int) -> Non
             p.existencias = antes + cantidad
             p.disponible = True
             registrar_cambio(db, p.id, usuario_id, "existencias", antes, p.existencias)
+            alertas_service.evaluar(db, p)  # el reintegro puede devolverlo a normal (se rearma la alerta)
         db.add(MovimientoExistencias(pedido_id=pedido.id, producto_id=p.id, tipo=REINTEGRO, cantidad=cantidad,
                                      usuario_id=usuario_id))
 
@@ -570,8 +575,8 @@ def detalle(db: Session, pedido: Pedido) -> dict:
         "domiciliario": _nombre_usuario(db, pedido.domiciliario_id),
         "items": [{"nombre": i.nombre, "unidad": i.unidad, "cantidad": i.cantidad,
                    "precio_unitario": i.precio_unitario, "subtotal": i.precio_unitario * i.cantidad} for i in items],
-        "historial": [{"estado": NOMBRE_ESTADO[h.estado_nuevo], "fecha": fecha_local(h.fecha), "motivo": h.motivo}
-                      for h in historial],
+        "historial": [{"estado": NOMBRE_ESTADO[h.estado_nuevo], "fecha": fecha_local(h.fecha), "motivo": h.motivo,
+                       "responsable": _responsable(db, h.usuario_id, pedido)} for h in historial],
     }
 
 
@@ -627,6 +632,18 @@ def detalle_para_tienda(db: Session, tienda_id: int, usuario_id: int, pedido_id:
                               and pedido.estado == LISTO)
     return datos
 
+
+
+def _responsable(db: Session, usuario_id: int, pedido: Pedido) -> str:
+    """D-26 / AC-063: nombre y rol de quien hizo la transición."""
+    cliente = db.get(Cliente, pedido.cliente_id)
+    if cliente and cliente.usuario_id == usuario_id:
+        return f"{cliente.nombre} (Cliente)"
+    roles = {r for (r,) in db.query(RolTienda.rol).filter(RolTienda.usuario_id == usuario_id,
+                                                           RolTienda.tienda_id == pedido.tienda_id).all()}
+    rol = next((n for r, n in (("admin", "Administrador"), ("empleado", "Empleado"), (ROL_DOMICILIARIO, "Domiciliario"))
+                if r in roles), "Usuario")
+    return f"{_nombre_usuario(db, usuario_id)} ({rol})"
 
 
 def _nombre_usuario(db: Session, usuario_id: int | None) -> str | None:

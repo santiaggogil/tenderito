@@ -5,7 +5,7 @@ import { api, ApiError, type Cambio, type Previsualizacion, type Resumen as TRes
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cargando, Mensaje } from "../components/Comunes";
 import { useApp } from "../estado";
-import { pesos } from "../logica";
+import { descuentoLinea, pesos } from "../logica";
 import { vibrar } from "../telegram";
 
 const MODALIDAD: Record<string, string> = { RECOGIDA: "Recogida en tienda", DOMICILIO: "Domicilio" };
@@ -98,7 +98,12 @@ export function Resumen() {
         <ul className="lineas">
           {resumen.items.map((i) => (
             <li key={i.producto_id}>
-              <span>{i.cantidad} × {i.nombre} <span className="pista">({i.unidad})</span></span>
+              <span>
+                {i.cantidad} × {i.nombre} <span className="pista">({i.unidad})</span>
+                {descuentoLinea(i.descuento, i.promocion) && (
+                  <span className="texto-ok linea-descuento">{descuentoLinea(i.descuento, i.promocion)}</span>
+                )}
+              </span>
               <span>{pesos(i.subtotal)}</span>
             </li>
           ))}

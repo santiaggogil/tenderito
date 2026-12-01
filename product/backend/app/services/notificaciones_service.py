@@ -130,6 +130,23 @@ async def notificar_cambio_estado(info: dict, bot=None) -> None:
             await enviar(chat_id, texto, bot=bot)
 
 
+# ------------------------------------------------------------------ alertas de inventario (HU-11)
+
+def texto_alerta(a: dict) -> str:
+    if a["nivel"] == "AGOTADO":
+        return (f"🔴 Agotado: «{a['producto']}» ({a['unidad']}) se quedó sin existencias en «{a['tienda']}».\n"
+                "Ya no se puede agregar al carrito; actualiza las existencias cuando repongas.")
+    return (f"⚠️ Existencias bajas: quedan {a['existencias']} {a['unidad']} de «{a['producto']}» en «{a['tienda']}» "
+            f"(umbral {a['umbral']}).")
+
+
+async def notificar_alertas(alertas: list[dict], bot=None) -> None:
+    """AC-028 / AC-071: al Administrador y a los Empleados con permiso de disponibilidad."""
+    for a in alertas:
+        for chat_id in a["destinatarios"]:
+            await enviar(chat_id, texto_alerta(a), bot=bot)
+
+
 # ------------------------------------------------------------------ personal y domicilios (lote 5)
 
 def texto_asignacion(d: dict) -> str:

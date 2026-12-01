@@ -14,7 +14,7 @@ from app.models.tienda import Categoria, Horario, Tienda, ZonaEnvio
 from app.services.catalogo_service import error, limpiar, listar_categorias, obtener_categoria
 from app.services.horario_service import DIAS, estado_atencion
 from app.services.inventario_service import catalogo_tienda, esta_disponible
-from app.services.promociones_service import calcular_promocion
+from app.services.promociones_service import calcular_promocion, textos_vigentes
 
 MAX_TIENDAS = 30
 
@@ -94,6 +94,7 @@ def producto_cliente(db: Session, p: Producto) -> dict:
         "id": p.id, "tienda_id": p.tienda_id, "categoria_id": p.categoria_id, "nombre": p.nombre,
         "descripcion": p.descripcion, "unidad": p.unidad, "precio": p.precio,
         "precio_final": max(p.precio - promo.descuento_unitario, 0), "promocion": promo.descripcion,
+        "promociones": textos_vigentes(db, p),  # incluye las que tienen condiciones (cantidad o valor mínimo)
         "modo_inventario": p.modo_inventario, "existencias": p.existencias if p.modo_inventario == MODO_EXISTENCIAS else None,
         "disponible": disponible, "agregable": disponible, "max_cantidad": max_cantidad,
         "foto_url": foto_url(p),

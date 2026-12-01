@@ -4,7 +4,7 @@ import { api, ApiError } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cantidad, Cargando, Foto, Mensaje, Vacio } from "../components/Comunes";
 import { useApp } from "../estado";
-import { maximoPermitido, pesos } from "../logica";
+import { descuentoLinea, maximoPermitido, pesos } from "../logica";
 
 export function CarritoPantalla() {
   const { tienda, carrito, setCarrito, refrescarCarrito, ir, volver } = useApp();
@@ -57,6 +57,9 @@ export function CarritoPantalla() {
                 <div className="item-info">
                   <strong>{i.nombre}</strong>
                   <span className="pista">{pesos(i.precio_unitario)} / {i.unidad}</span>
+                  {descuentoLinea(i.descuento, i.promocion) && (
+                    <span className="texto-ok">{descuentoLinea(i.descuento, i.promocion)}</span>
+                  )}
                   {i.problema && <span className="texto-error">{i.problema}</span>}
                   {!i.problema && i.precio_unitario - i.descuento / i.cantidad !== i.precio_referencia && (
                     <span className="texto-aviso">Precio actualizado (antes {pesos(i.precio_referencia)})</span>
