@@ -28,7 +28,7 @@ class ZonaEnvioCreate(BaseModel):
 
 class CategoriaCreate(BaseModel):
     nombre: str = Field(..., min_length=1, max_length=100)
-    orden: int = Field(0)
+    orden: int = Field(0, ge=0)
 
 class TiendaResponse(BaseResponse):
     id: int

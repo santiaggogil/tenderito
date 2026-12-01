@@ -1,9 +1,11 @@
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from app.models.tienda import Tienda, Usuario, RolTienda, Horario, ZonaEnvio, Categoria
-from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate, CategoriaCreate
+from app.models.tienda import Tienda, Usuario, RolTienda, Horario, ZonaEnvio
+from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate
 from fastapi import HTTPException, status
 from app.services.auth_service import verificar_acceso
+# HU-06 vive en el servicio de catálogo; se reexporta por compatibilidad con el lote 1.
+from app.services.catalogo_service import registrar_categoria  # noqa: F401
 
 def registrar_tienda(db: Session, data: TiendaCreate, telegram_user: dict) -> Tienda:
     usuario = db.query(Usuario).filter(Usuario.telegram_id == str(telegram_user['id'])).first()
@@ -70,19 +72,3 @@ def registrar_zona(db: Session, tienda_id: int, user_id: int, data: ZonaEnvioCre
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "ZONA_DUPLICADA", "message": f"Ya existe una zona llamada «{nombre}» en esta tienda"})
     return zona
-
-def registrar_categoria(db: Session, tienda_id: int, user_id: int, data: CategoriaCreate) -> Categoria:
-    verificar_acceso(db, user_id, tienda_id, "catalogo")
-    nombre = data.nombre.strip()
-    clave = _normalizar_nombre(nombre)
-    existentes = db.query(Categoria.nombre).filter(Categoria.tienda_id == tienda_id).all()
-    if any(_normalizar_nombre(n) == clave for (n,) in existentes):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "CATEGORIA_DUPLICADA", "message": f"La categoría «{nombre}» ya existe en esta tienda"})
-    categoria = Categoria(tienda_id=tienda_id, nombre=nombre, orden=data.orden)
-    try:
-        db.add(categoria)
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "CATEGORIA_DUPLICADA", "message": f"La categoría «{nombre}» ya existe en esta tienda"})
-    return categoria

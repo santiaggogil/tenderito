@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.security import get_current_user
 from app.schemas.tienda import TiendaCreate, TiendaResponse, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate, CategoriaCreate
-from app.services.tienda_service import registrar_tienda, obtener_usuario_id, configurar_horarios, configurar_modalidades, registrar_zona, registrar_categoria
+from app.services.tienda_service import registrar_tienda, obtener_usuario_id, configurar_horarios, configurar_modalidades, registrar_zona
+from app.services.catalogo_service import registrar_categoria
 
 router = APIRouter(prefix="/tiendas", tags=["tiendas"])
 
