@@ -33,3 +33,11 @@
 - **Entrada**: { "nombre": str, "tarifa": float }
 - **Salida**: { "message": str }
 - **Errores**: 403 (Acceso denegado), 422 (Validación), 401 (Auth)
+
+### POST /api/v1/tiendas/{tienda_id}/categorias
+- **HU**: HU-06
+- **Descripción**: Registra una nueva categoría de productos en la tienda.
+- **Auth**: Header Authorization (tma <init_data>)
+- **Entrada**: { "nombre": str, "orden": int }
+- **Salida**: { "message": str }
+- **Errores**: 400/409 (Categoría duplicada), 403 (Acceso denegado), 422 (Validación), 401 (Auth)

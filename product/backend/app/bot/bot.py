@@ -2,7 +2,7 @@
 
 Despacho de handlers (python-telegram-bot):
   * Grupo 0: en cada grupo solo se ejecuta el PRIMER handler que acepta el update.
-    Aquí van, en orden, las conversaciones (registro, horarios, modalidades, zonas)
+    Aquí van, en orden, las conversaciones (registro, horarios, modalidades, zonas, categorias)
     y después los handlers de navegación (/start, mis tiendas, selección de tienda).
   * Grupo 1: ``unknown_callback``. Los grupos son independientes, así que un handler
     en un grupo posterior se ejecutaría AUNQUE el grupo 0 ya hubiera atendido el
@@ -37,8 +37,8 @@ from telegram.warnings import PTBUserWarning
 from app.core.config import settings
 from app.core.exceptions import mensaje_error
 from app.db.session import SessionLocal
-from app.models.tienda import RolTienda, Tienda, Usuario, ZonaEnvio
-from app.schemas.tienda import HorarioConfig, ModalidadEntregaConfig, TiendaCreate, ZonaEnvioCreate
+from app.models.tienda import RolTienda, Tienda, Usuario, ZonaEnvio, Categoria
+from app.schemas.tienda import HorarioConfig, ModalidadEntregaConfig, TiendaCreate, ZonaEnvioCreate, CategoriaCreate
 from app.services.auth_service import verificar_acceso
 from app.services.tienda_service import (
     configurar_horarios,
@@ -46,6 +46,7 @@ from app.services.tienda_service import (
     obtener_usuario_id,
     registrar_tienda,
     registrar_zona,
+    registrar_categoria,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -53,10 +54,11 @@ logger = logging.getLogger(__name__)
 
 # Estados
 (NOMBRE, DIRECCION, TELEFONO, CATEGORIA, CONFIRMAR,
- HORARIOS_INPUT, MOD_RECOGIDA, MOD_DOMICILIO, MOD_MINIMO, ZONA_INPUT) = range(10)
+ HORARIOS_INPUT, MOD_RECOGIDA, MOD_DOMICILIO, MOD_MINIMO, ZONA_INPUT,
+ CAT_NOMBRE, CAT_CONFIRMAR) = range(12)
 
 # Flujos (para filtrar el texto libre)
-FLUJO_REGISTRO, FLUJO_HORARIOS, FLUJO_MODALIDADES, FLUJO_ZONAS = "registro", "horarios", "modalidades", "zonas"
+FLUJO_REGISTRO, FLUJO_HORARIOS, FLUJO_MODALIDADES, FLUJO_ZONAS, FLUJO_CATEGORIAS = "registro", "horarios", "modalidades", "zonas", "categorias"
 
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 
@@ -65,10 +67,13 @@ CB_MIS_TIENDAS = "mis_tiendas"
 CB_REG_START = "reg_start"
 CB_CONFIRMAR = "reg_confirmar"
 CB_CANCELAR_REG = "reg_cancelar"
+CB_CONFIRMAR_CAT = "cat_confirmar"
+CB_CANCELAR_CAT = "cat_cancelar"
 PAT_TIENDA = r"^tienda_(\d+)$"
 PAT_HORARIOS = r"^conf_horarios_(\d+)$"
 PAT_MODALIDADES = r"^conf_modalidades_(\d+)$"
 PAT_ZONAS = r"^conf_zonas_(\d+)$"
+PAT_CATEGORIAS = r"^conf_categorias_(\d+)$"
 PAT_MOD_RECOGIDA = r"^mod_recogida_(si|no)$"
 PAT_MOD_DOMICILIO = r"^mod_domicilio_(si|no)$"
 
@@ -133,7 +138,7 @@ def _tiendas_admin(db, telegram_id) -> list[Tienda]:
 def _verificar(db, telegram_id, tienda_id: int) -> int:
     """Lanza HTTPException si el usuario no puede configurar la tienda; devuelve su id interno."""
     usuario_id = obtener_usuario_id(db, telegram_id)
-    verificar_acceso(db, usuario_id, tienda_id, "disponibilidad")
+    verificar_acceso(db, usuario_id, tienda_id, "catalogo")
     return usuario_id
 
 
@@ -196,6 +201,7 @@ async def menu_configuracion(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.edit_message_text(
         "Configuración de tienda:",
         reply_markup=_teclado([
+            [("Categorías", f"conf_categorias_{tienda_id}")],
             [("Horarios", f"conf_horarios_{tienda_id}")],
             [("Modalidades y pedido mínimo", f"conf_modalidades_{tienda_id}")],
             [("Zonas y tarifas", f"conf_zonas_{tienda_id}")],
@@ -258,7 +264,7 @@ async def reg_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(
             "✅ Tienda registrada con éxito.", reply_markup=_teclado([[("Mis tiendas", CB_MIS_TIENDAS)]])
         )
-    except Exception as e:  # noqa: BLE001 - se muestra al usuario un mensaje legible
+    except Exception as e:  # noqa: BLE001
         if not isinstance(e, ValidationError) and not hasattr(e, "detail"):
             logger.exception("Error registrando tienda")
         await query.edit_message_text(f"❌ {mensaje_error(e)}")
@@ -272,6 +278,80 @@ async def reg_cancelar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("flujo", None)
     context.user_data.pop("registro", None)
     await update.callback_query.edit_message_text("Registro cancelado. Usa /start para volver al inicio.")
+    return ConversationHandler.END
+
+
+# ---------------------------------------------------------------- categorías (HU-06)
+
+async def categorias_inicio(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    tienda_id = int(re.match(PAT_CATEGORIAS, query.data).group(1))
+    db = SessionLocal()
+    try:
+        _verificar(db, update.effective_user.id, tienda_id)
+        categorias = db.query(Categoria).filter(Categoria.tienda_id == tienda_id).order_by(Categoria.orden, Categoria.nombre).all()
+        actuales = "\n".join(f"• [{c.orden}] {c.nombre}" for c in categorias) or "(ninguna)"
+    except Exception as e:  # noqa: BLE001
+        await query.edit_message_text(f"❌ {mensaje_error(e)}", reply_markup=_teclado([[("⬅️ Volver", CB_MIS_TIENDAS)]]))
+        return ConversationHandler.END
+    finally:
+        db.close()
+    context.user_data.update(tienda_id=tienda_id, flujo=FLUJO_CATEGORIAS, cat_data={})
+    await query.edit_message_text(
+        f"📂 Categorías de Productos\nCategorías actuales:\n{actuales}\n\n"
+        "Escribe el nombre de la nueva categoría:",
+        reply_markup=_teclado_volver(tienda_id),
+    )
+    return CAT_NOMBRE
+
+
+async def categorias_nombre(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    nombre = update.message.text.strip()
+    if not nombre:
+        await update.message.reply_text("El nombre no puede estar vacío. Escribe el nombre de la categoría:", reply_markup=_teclado_volver(context.user_data["tienda_id"]))
+        return CAT_NOMBRE
+    context.user_data["cat_data"]["nombre"] = nombre
+    await update.message.reply_text(
+        f"Resumen nueva categoría:\n• Nombre: {nombre}\n¿Confirmar creación?",
+        reply_markup=_teclado([[("Confirmar", CB_CONFIRMAR_CAT), ("Cancelar", CB_CANCELAR_CAT)]]),
+    )
+    return CAT_CONFIRMAR
+
+
+async def categorias_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    tienda_id = context.user_data["tienda_id"]
+    datos = context.user_data.pop("cat_data", {})
+    context.user_data.pop("flujo", None)
+    db = SessionLocal()
+    try:
+        registrar_categoria(db, tienda_id, _verificar(db, update.effective_user.id, tienda_id), CategoriaCreate(**datos))
+        await query.edit_message_text(
+            f"✅ Categoría «{datos.get('nombre')}» creada exitosamente.",
+            reply_markup=_teclado([["➕ Agregar otra categoría", f"conf_categorias_{tienda_id}"], ["⬅️ Volver al menú", cb_tienda(tienda_id)]])
+        )
+    except Exception as e:  # noqa: BLE001
+        await query.edit_message_text(
+            f"❌ {mensaje_error(e)}",
+            reply_markup=_teclado([[("🔁 Intentar de nuevo", f"conf_categorias_{tienda_id}")], [("⬅️ Volver al menú", cb_tienda(tienda_id))]])
+        )
+    finally:
+        db.close()
+    return ConversationHandler.END
+
+
+async def categorias_cancelar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    context.user_data.pop("flujo", None)
+    context.user_data.pop("cat_data", None)
+    tienda_id = context.user_data.get("tienda_id")
+    await query.edit_message_text(
+        "Creación de categoría cancelada.",
+        reply_markup=_teclado_volver(tienda_id) if tienda_id else _teclado([[("Mis tiendas", CB_MIS_TIENDAS)]])
+    )
     return ConversationHandler.END
 
 
@@ -442,8 +522,7 @@ async def zonas_recibir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         zona = registrar_zona(db, tienda_id, _verificar(db, update.effective_user.id, tienda_id), datos)
         nombre_guardado, tarifa_guardada = zona.nombre, zona.tarifa
-    except Exception as e:  # noqa: BLE001 - errores de negocio (ZONA_DUPLICADA, TARIFA_INVALIDA, permisos)
-        # Se queda en ZONA_INPUT: el usuario puede escribir otra zona directamente.
+    except Exception as e:  # noqa: BLE001
         await update.message.reply_text(
             f"❌ {mensaje_error(e)}\nEscribe otra zona (nombre, tarifa) o vuelve al menú.",
             reply_markup=_teclado([
@@ -474,7 +553,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         if update.callback_query:
             try:
                 await update.callback_query.answer()
-            except Exception:  # noqa: BLE001 - ya respondido o expirado
+            except Exception:  # noqa: BLE001
                 pass
         if update.effective_message:
             await update.effective_message.reply_text(mensaje_error(context.error))
@@ -483,7 +562,6 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 # ---------------------------------------------------------------- construcción
 
 def _fallbacks_navegacion() -> list[BaseHandler]:
-    """Salidas de cualquier conversación: terminan la conversación y navegan."""
     return [
         CommandHandler("start", start),
         CallbackQueryHandler(mis_tiendas, pattern=f"^{CB_MIS_TIENDAS}$"),
@@ -499,13 +577,12 @@ def create_bot_app() -> Application:
     application = Application.builder().token(settings.BOT_TOKEN).build()
 
     f_registro, f_horarios = _FlujoActivo(FLUJO_REGISTRO), _FlujoActivo(FLUJO_HORARIOS)
-    f_modalidades, f_zonas = _FlujoActivo(FLUJO_MODALIDADES), _FlujoActivo(FLUJO_ZONAS)
-    for f in (f_registro, f_horarios, f_modalidades, f_zonas):
+    f_modalidades, f_zonas, f_categorias = _FlujoActivo(FLUJO_MODALIDADES), _FlujoActivo(FLUJO_ZONAS), _FlujoActivo(FLUJO_CATEGORIAS)
+    for f in (f_registro, f_horarios, f_modalidades, f_zonas, f_categorias):
         f.application = application
 
     comunes = dict(per_chat=True, per_user=True, per_message=False, allow_reentry=True)
     with warnings.catch_warnings():
-        # per_message=False con CallbackQueryHandler es intencional (hay estados de texto libre).
         warnings.filterwarnings("ignore", message=".*per_message.*", category=PTBUserWarning)
         registro = ConversationHandler(
             entry_points=[CallbackQueryHandler(reg_start, pattern=f"^{CB_REG_START}$")],
@@ -521,6 +598,18 @@ def create_bot_app() -> Application:
             },
             fallbacks=_fallbacks_navegacion(),
             name="registro", **comunes,
+        )
+        categorias = ConversationHandler(
+            entry_points=[CallbackQueryHandler(categorias_inicio, pattern=PAT_CATEGORIAS)],
+            states={
+                CAT_NOMBRE: [MessageHandler(_texto(f_categorias), categorias_nombre)],
+                CAT_CONFIRMAR: [
+                    CallbackQueryHandler(categorias_confirmar, pattern=f"^{CB_CONFIRMAR_CAT}$"),
+                    CallbackQueryHandler(categorias_cancelar, pattern=f"^{CB_CANCELAR_CAT}$"),
+                ],
+            },
+            fallbacks=_fallbacks_navegacion(),
+            name="categorias", **comunes,
         )
         horarios = ConversationHandler(
             entry_points=[CallbackQueryHandler(horarios_inicio, pattern=PAT_HORARIOS)],
@@ -545,10 +634,8 @@ def create_bot_app() -> Application:
             name="zonas", **comunes,
         )
 
-    # Grupo 0: conversaciones primero, luego navegación. Solo el primero que coincide se ejecuta.
-    for handler in (registro, horarios, modalidades, zonas, *_fallbacks_navegacion()):
+    for handler in (registro, categorias, horarios, modalidades, zonas, *_fallbacks_navegacion()):
         application.add_handler(handler, group=0)
-    # Grupo 1: solo si nada del grupo 0 atiende el callback.
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)
     application.add_error_handler(error_handler)
     return application

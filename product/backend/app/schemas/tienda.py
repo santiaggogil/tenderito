@@ -24,8 +24,11 @@ class ModalidadEntregaConfig(BaseModel):
 
 class ZonaEnvioCreate(BaseModel):
     nombre: str = Field(..., min_length=1, max_length=100)
-    # tarifa >= 0 la valida el servicio (TARIFA_INVALIDA, 422) para que API y bot den el mismo error.
     tarifa: float
+
+class CategoriaCreate(BaseModel):
+    nombre: str = Field(..., min_length=1, max_length=100)
+    orden: int = Field(0)
 
 class TiendaResponse(BaseResponse):
     id: int

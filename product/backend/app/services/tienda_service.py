@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from app.models.tienda import Tienda, Usuario, RolTienda, Horario, ZonaEnvio
-from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate
+from app.models.tienda import Tienda, Usuario, RolTienda, Horario, ZonaEnvio, Categoria
+from app.schemas.tienda import TiendaCreate, HorarioConfig, ModalidadEntregaConfig, ZonaEnvioCreate, CategoriaCreate
 from fastapi import HTTPException, status
 from app.services.auth_service import verificar_acceso
 
@@ -25,7 +25,6 @@ def registrar_tienda(db: Session, data: TiendaCreate, telegram_user: dict) -> Ti
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"code": "TIENDA_DUPLICADA", "message": "Ya existe una tienda con ese nombre y dirección"})
 
 def obtener_usuario_id(db: Session, telegram_id) -> int:
-    """Traduce el id de Telegram al id interno de Usuario (el que usan los roles)."""
     usuario = db.query(Usuario).filter(Usuario.telegram_id == str(telegram_id)).first()
     if not usuario:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"code": "ACCESS_DENIED", "message": "No tiene permisos"})
@@ -55,11 +54,6 @@ def _normalizar_nombre(nombre: str) -> str:
     return " ".join(nombre.split()).casefold()
 
 def registrar_zona(db: Session, tienda_id: int, user_id: int, data: ZonaEnvioCreate) -> ZonaEnvio:
-    """Zona única por (tienda_id, nombre), sin distinguir mayúsculas ni espacios (AC-094).
-
-    La validación se hace aquí y no solo en la BD: la restricción UNIQUE es sensible a
-    mayúsculas y puede no existir en bases creadas antes de añadirla.
-    """
     verificar_acceso(db, user_id, tienda_id, "disponibilidad")
     nombre = data.nombre.strip()
     if data.tarifa is None or data.tarifa < 0:
@@ -72,7 +66,23 @@ def registrar_zona(db: Session, tienda_id: int, user_id: int, data: ZonaEnvioCre
     try:
         db.add(zona)
         db.commit()
-    except IntegrityError:  # carrera con otra inserción: la restricción de la BD es la última barrera
+    except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "ZONA_DUPLICADA", "message": f"Ya existe una zona llamada «{nombre}» en esta tienda"})
     return zona
+
+def registrar_categoria(db: Session, tienda_id: int, user_id: int, data: CategoriaCreate) -> Categoria:
+    verificar_acceso(db, user_id, tienda_id, "catalogo")
+    nombre = data.nombre.strip()
+    clave = _normalizar_nombre(nombre)
+    existentes = db.query(Categoria.nombre).filter(Categoria.tienda_id == tienda_id).all()
+    if any(_normalizar_nombre(n) == clave for (n,) in existentes):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "CATEGORIA_DUPLICADA", "message": f"La categoría «{nombre}» ya existe en esta tienda"})
+    categoria = Categoria(tienda_id=tienda_id, nombre=nombre, orden=data.orden)
+    try:
+        db.add(categoria)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "CATEGORIA_DUPLICADA", "message": f"La categoría «{nombre}» ya existe en esta tienda"})
+    return categoria
