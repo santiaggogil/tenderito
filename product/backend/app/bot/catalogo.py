@@ -26,7 +26,7 @@ from app.models.tienda import Categoria
 from app.schemas.catalogo import CategoriaUpdate, InventarioConfig, ProductoCreate, ProductoUpdate
 from app.schemas.tienda import CategoriaCreate
 from app.services import catalogo_service as cat_srv
-from app.services import alertas_service, notificaciones_service
+from app.services import alertas_service, ia_service, notificaciones_service
 from app.services import inventario_service as inv_srv
 from app.services.tienda_service import obtener_usuario_id
 
@@ -38,6 +38,9 @@ logger = logging.getLogger("app.bot")
  PE_VALOR, PE_CONFIRMAR,
  INV_MODO, INV_CANTIDAD, INV_UMBRAL, INV_DISPONIBLE,
  DISP_VALOR) = range(100, 119)
+
+# HU-43: ficha del producto sugerida por IA a partir de la foto
+PROD_IA, PROD_IA_EDIT = 140, 141
 
 FLUJO_CATEGORIAS = "categorias"
 FLUJO_PRODUCTO = "producto"
@@ -62,6 +65,9 @@ PAT_PROD_UNIDAD = r"^prod_uni_(\d+)$"
 PAT_PROD_CAT = r"^prod_cat_(\d+)$"
 CB_PROD_CONFIRMAR = "prod_confirmar"
 CB_PROD_CANCELAR = "prod_cancelar"
+CB_IA_SUGERIR, CB_IA_MANUAL, CB_IA_USAR, CB_IA_EDITAR, CB_IA_DESCARTAR, CB_IA_MANTENER = (
+    "prod_ia", "prod_iaman", "prod_iausar", "prod_iaed", "prod_iades", "prod_iamant")
+PAT_IA_CAT = r"^prod_iacat_(\d+)$"
 PAT_PROD_VER = r"^prod_ver_(\d+)_(\d+)$"
 PAT_PROD_EDITAR = r"^prod_ed_(\d+)_(\d+)_(nombre|descripcion|categoria|unidad|precio|foto)$"
 PAT_PE_UNIDAD = r"^pe_uni_(\d+)$"
@@ -430,10 +436,10 @@ async def producto_nuevo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return ConversationHandler.END
     context.user_data.update(tienda_id=t, flujo=FLUJO_PRODUCTO, prod={}, prod_cats=dict(cats))
-    await query.edit_message_text(
-        "🆕 Nuevo producto (paso 1 de 6)\nEscribe el nombre del producto:",
-        reply_markup=teclado([_cancelar_registro()]),
-    )
+    texto = "🆕 Nuevo producto (paso 1 de 6)\nEscribe el nombre del producto:"
+    if ia_service.disponible():
+        texto += "\n\n✨ ¿Tienes la foto a mano? Envíala primero y te sugiero la ficha con IA."
+    await query.edit_message_text(texto, reply_markup=teclado([_cancelar_registro()]))
     return PROD_NOMBRE
 
 
@@ -516,13 +522,19 @@ async def producto_precio(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"{texto_error(e)}\nEscribe el precio de nuevo:", reply_markup=teclado([_cancelar_registro()]))
         return PROD_PRECIO
     context.user_data["prod"]["precio"] = precio
+    if context.user_data["prod"].get("foto_file_id"):  # HU-43: la foto llegó al principio
+        return await _resumen_producto(update, context)
     await update.message.reply_text("Paso 6 de 6 · 📷 Envía una foto del producto:", reply_markup=teclado([_cancelar_registro()]))
     return PROD_FOTO
 
 
 async def producto_foto(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data["prod"]["foto_file_id"] = update.message.photo[-1].file_id  # DD-04: solo el file_id
+    return await _resumen_producto(update, context)
+
+
+async def _resumen_producto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     prod = context.user_data["prod"]
-    prod["foto_file_id"] = update.message.photo[-1].file_id  # DD-04: solo el file_id (mayor resolución)
     cat_nombre = context.user_data["prod_cats"].get(prod["categoria_id"], "")
     await update.message.reply_text(
         "Resumen del nuevo producto:\n"
@@ -531,6 +543,215 @@ async def producto_foto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=teclado([[("✅ Confirmar", CB_PROD_CONFIRMAR), ("✖️ Cancelar", CB_PROD_CANCELAR)]]),
     )
     return PROD_CONFIRMAR
+
+
+# ---------------------------------------------------------------- HU-43: ficha con IA desde la foto
+# BR-034: la IA solo propone; el Administrador revisa (usar todo, campo por campo o descartar), el precio
+# siempre lo escribe él y nada se guarda hasta el resumen con "✅ Confirmar".
+# BR-035: sin clave o si la IA falla, se informa y sigue el registro manual (la foto ya queda guardada).
+# RNF-006: la consulta corre como tarea aparte (no bloquea el bot) con tiempo límite de 15 s.
+# RNF-007: una sola sugerencia por foto.
+
+CAMPOS_IA = ("nombre", "unidad", "descripcion", "categoria")
+NOMBRE_CAMPO_IA = {"nombre": "Nombre", "unidad": "Unidad", "descripcion": "Descripción", "categoria": "Categoría"}
+
+
+async def producto_foto_primero(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """La foto llegó en el paso 1: se guarda y se ofrece "✨ Sugerir con IA" (AC-138)."""
+    context.user_data["prod"]["foto_file_id"] = update.message.photo[-1].file_id
+    if not ia_service.disponible():
+        await update.message.reply_text(
+            "📷 Foto guardada ✅. La sugerencia con IA no está activada; sigamos a mano.\n"
+            "Paso 1 de 6 · Escribe el nombre del producto:", reply_markup=teclado([_cancelar_registro()]))
+        return PROD_NOMBRE
+    await update.message.reply_text(
+        "📷 Foto recibida ✅\n¿Quieres que la IA te sugiera nombre, descripción, unidad y categoría?\n"
+        "Tú revisas todo antes de guardar y el precio lo pones tú.",
+        reply_markup=teclado([[("✨ Sugerir con IA", CB_IA_SUGERIR)], [("✍️ Llenar a mano", CB_IA_MANUAL)],
+                              _cancelar_registro()]))
+    return PROD_IA
+
+
+async def producto_ia_manual(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.answer()
+    context.user_data.pop("prod_ia", None)
+    context.user_data["prod"]["ia_cancelada"] = True
+    await update.callback_query.edit_message_text(
+        "✍️ Listo, a mano (la foto ya quedó ✅).\nPaso 1 de 6 · Escribe el nombre del producto:",
+        reply_markup=teclado([_cancelar_registro()]))
+    return PROD_NOMBRE
+
+
+def _texto_propuesta(sug: dict) -> str:
+    categoria = sug["categoria"] or "ninguna de tus categorías encaja: la eliges tú"
+    return ("✨ Esto propone la IA (revísalo):\n"
+            f"• Nombre: {sug['nombre']}\n• Unidad: {sug['unidad']}\n• Descripción: {sug['descripcion'] or '—'}\n"
+            f"• Categoría: {categoria}\n\n💲 El precio lo pones tú. Nada se guarda hasta que confirmes.")
+
+
+def _teclado_propuesta():
+    return teclado([[("✅ Usar todo", CB_IA_USAR)], [("✏️ Editar campo por campo", CB_IA_EDITAR)],
+                    [("🗑 Descartar", CB_IA_DESCARTAR)], _cancelar_registro()])
+
+
+async def producto_ia_sugerir(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """AC-138: lanza la consulta como tarea aparte y libera el bot de inmediato (RNF-006)."""
+    query = update.callback_query
+    await query.answer()
+    prod = context.user_data["prod"]
+    if prod.get("ia_usada"):  # RNF-007: una sugerencia por foto
+        await query.edit_message_text("Ya te sugerí una ficha para esta foto. Escribe el nombre para seguir a mano.",
+                                      reply_markup=teclado([_cancelar_registro()]))
+        return PROD_IA
+    prod["ia_usada"] = True
+    await query.edit_message_text("✨ Mirando la foto… (puede tardar hasta 15 s)\n"
+                                  "Si prefieres, escribe el nombre y seguimos a mano.")
+    context.application.create_task(
+        _tarea_sugerencia(context, query.message.chat_id, query.message.message_id, prod["foto_file_id"],
+                          list(context.user_data["prod_cats"].values())),
+        update=update, name="ia_ficha_producto")
+    return PROD_IA
+
+
+async def _tarea_sugerencia(context: ContextTypes.DEFAULT_TYPE, chat_id: int, message_id: int, file_id: str,
+                            categorias: list[str]) -> None:
+    prod = context.user_data.get("prod")
+    try:
+        archivo = await context.bot.get_file(file_id)
+        imagen = bytes(await archivo.download_as_bytearray())
+        mime = "image/png" if (archivo.file_path or "").lower().endswith(".png") else "image/jpeg"
+        sugerencia = await ia_service.sugerir_ficha(imagen, mime, categorias)
+    except ia_service.IAError as e:
+        texto, markup = f"😕 {e.message}\n👉 Sigamos a mano (la foto ya quedó ✅): escribe el nombre del producto.", None
+    except Exception:  # noqa: BLE001  (p. ej. no se pudo descargar la foto)
+        logger.exception("Fallo inesperado al sugerir la ficha con IA")
+        texto, markup = "😕 No pude analizar la foto.\n👉 Sigamos a mano: escribe el nombre del producto.", None
+    else:
+        texto, markup = _texto_propuesta(sugerencia), _teclado_propuesta()
+        if prod is not None:
+            context.user_data["prod_ia"] = sugerencia
+    # Si mientras tanto canceló, cambió de flujo o siguió a mano, no se interrumpe con la propuesta.
+    if (context.user_data.get("flujo") != FLUJO_PRODUCTO or context.user_data.get("prod") is not prod
+            or prod is None or prod.get("nombre") or prod.get("ia_cancelada")):
+        context.user_data.pop("prod_ia", None)
+        return
+    try:
+        await context.bot.edit_message_text(chat_id=chat_id, message_id=message_id, text=texto,
+                                            reply_markup=markup or teclado([_cancelar_registro()]))
+    except Exception:  # noqa: BLE001
+        logger.exception("No se pudo mostrar la sugerencia de la IA")
+
+
+async def _seguir_con_sugerencia(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Aplica la ficha (ya revisada) y pide lo que falte: categoría si no hubo y siempre el precio (BR-034)."""
+    t = context.user_data["tienda_id"]
+    prod = context.user_data["prod"]
+    db = SessionLocal()
+    try:
+        cat_srv.verificar_producto_unico(db, t, prod["nombre"], prod["unidad"])  # AC-021
+    except Exception as e:  # noqa: BLE001
+        prod.pop("nombre", None)
+        await responder(update, f"{texto_error(e)}\nEscribe otro nombre para el producto:", teclado([_cancelar_registro()]))
+        return PROD_NOMBRE
+    finally:
+        db.close()
+    cats = context.user_data["prod_cats"]
+    if prod.get("categoria_id") not in cats:
+        await responder(update, "Elige la categoría del producto:",
+                        teclado([*[[(n, f"prod_cat_{c}")] for c, n in cats.items()], _cancelar_registro()]))
+        return PROD_CATEGORIA
+    await responder(update, f"Categoría: {cats[prod['categoria_id']]}\n"
+                            "💲 El precio lo pones tú: escríbelo en pesos (entero mayor a cero, ej: 2500):",
+                    teclado([_cancelar_registro()]))
+    return PROD_PRECIO
+
+
+def _aplicar_sugerencia(context, sug: dict) -> None:
+    prod = context.user_data["prod"]
+    prod.update(nombre=sug["nombre"], unidad=sug["unidad"], descripcion=sug["descripcion"])
+    por_nombre = {n: c for c, n in context.user_data["prod_cats"].items()}
+    if sug.get("categoria") in por_nombre:
+        prod["categoria_id"] = por_nombre[sug["categoria"]]
+
+
+async def producto_ia_usar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.answer()
+    sug = context.user_data.pop("prod_ia", None)
+    if not sug:
+        return await producto_ia_manual(update, context)
+    _aplicar_sugerencia(context, sug)
+    return await _seguir_con_sugerencia(update, context)
+
+
+async def producto_ia_descartar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.answer()
+    context.user_data.pop("prod_ia", None)
+    context.user_data["prod"]["ia_cancelada"] = True
+    await update.callback_query.edit_message_text(
+        "🗑 Descarté la sugerencia. Sigamos a mano (la foto ya quedó ✅).\nPaso 1 de 6 · Escribe el nombre del producto:",
+        reply_markup=teclado([_cancelar_registro()]))
+    return PROD_NOMBRE
+
+
+async def _preguntar_campo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    sug = context.user_data["prod_ia"]
+    i = context.user_data["ia_campo"]
+    if i >= len(CAMPOS_IA):
+        context.user_data.pop("ia_campo", None)
+        _aplicar_sugerencia(context, context.user_data.pop("prod_ia"))
+        return await _seguir_con_sugerencia(update, context)
+    campo = CAMPOS_IA[i]
+    paso = f"✏️ {i + 1} de {len(CAMPOS_IA)} · {NOMBRE_CAMPO_IA[campo]}"
+    if campo == "categoria":
+        cats = context.user_data["prod_cats"]
+        actual = f"sugerida: «{sug['categoria']}»" if sug["categoria"] else "la IA no encontró una que encaje"
+        filas = [[(n, f"prod_iacat_{c}")] for c, n in cats.items()]
+        if sug["categoria"]:
+            filas.insert(0, [("✅ Mantener", CB_IA_MANTENER)])
+        await responder(update, f"{paso} ({actual}). Elige la categoría:", teclado([*filas, _cancelar_registro()]))
+    else:
+        await responder(update, f"{paso} sugerido: «{sug[campo] or '—'}»\nEscribe el nuevo valor o toca ✅ Mantener.",
+                        teclado([[("✅ Mantener", CB_IA_MANTENER)], _cancelar_registro()]))
+    return PROD_IA_EDIT
+
+
+async def producto_ia_editar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.answer()
+    if not context.user_data.get("prod_ia"):
+        return await producto_ia_manual(update, context)
+    context.user_data["ia_campo"] = 0
+    return await _preguntar_campo(update, context)
+
+
+async def producto_ia_mantener(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.answer()
+    context.user_data["ia_campo"] = context.user_data.get("ia_campo", 0) + 1
+    return await _preguntar_campo(update, context)
+
+
+async def producto_ia_categoria(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.callback_query.answer()
+    (cid,) = ids(PAT_IA_CAT, update.callback_query.data)
+    cats = context.user_data["prod_cats"]
+    if cid in cats:
+        context.user_data["prod_ia"]["categoria"] = cats[cid]
+        context.user_data["ia_campo"] = context.user_data.get("ia_campo", 0) + 1
+    return await _preguntar_campo(update, context)
+
+
+async def producto_ia_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    campo = CAMPOS_IA[context.user_data.get("ia_campo", 0)]
+    if campo == "categoria":
+        return await _preguntar_campo(update, context)
+    valor = cat_srv.limpiar(update.message.text)
+    limite = {"nombre": 80, "unidad": 30, "descripcion": 150}[campo]
+    if (not valor and campo != "descripcion") or len(valor) > limite:
+        await update.message.reply_text(f"Escribe un valor de máximo {limite} caracteres (o toca ✅ Mantener).",
+                                        reply_markup=teclado([[("✅ Mantener", CB_IA_MANTENER)], _cancelar_registro()]))
+        return PROD_IA_EDIT
+    context.user_data["prod_ia"][campo] = valor
+    context.user_data["ia_campo"] = context.user_data.get("ia_campo", 0) + 1
+    return await _preguntar_campo(update, context)
 
 
 async def producto_foto_invalida(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -584,7 +805,7 @@ async def _qr_si_quedo_lista(update: Update, context: ContextTypes.DEFAULT_TYPE,
 async def producto_cancelar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    for k in ("flujo", "prod", "prod_cats"):
+    for k in ("flujo", "prod", "prod_cats", "prod_ia", "ia_campo"):
         context.user_data.pop(k, None)
     t = context.user_data.get("tienda_id")
     await query.edit_message_text(
@@ -1086,7 +1307,21 @@ def crear_conversaciones(application: Application, fallbacks, comunes: dict) -> 
     productos = ConversationHandler(
         entry_points=[CallbackQueryHandler(producto_nuevo, pattern=PAT_PROD_NUEVO)],
         states={
-            PROD_NOMBRE: [MessageHandler(texto_en_flujo(f_prod), producto_nombre)],
+            PROD_NOMBRE: [MessageHandler(texto_en_flujo(f_prod), producto_nombre),
+                          MessageHandler(foto_en_flujo(f_prod), producto_foto_primero)],  # HU-43
+            PROD_IA: [
+                CallbackQueryHandler(producto_ia_sugerir, pattern=f"^{CB_IA_SUGERIR}$"),
+                CallbackQueryHandler(producto_ia_manual, pattern=f"^{CB_IA_MANUAL}$"),
+                CallbackQueryHandler(producto_ia_usar, pattern=f"^{CB_IA_USAR}$"),
+                CallbackQueryHandler(producto_ia_editar, pattern=f"^{CB_IA_EDITAR}$"),
+                CallbackQueryHandler(producto_ia_descartar, pattern=f"^{CB_IA_DESCARTAR}$"),
+                MessageHandler(texto_en_flujo(f_prod), producto_nombre),  # seguir a mano en cualquier momento
+            ],
+            PROD_IA_EDIT: [
+                MessageHandler(texto_en_flujo(f_prod), producto_ia_texto),
+                CallbackQueryHandler(producto_ia_mantener, pattern=f"^{CB_IA_MANTENER}$"),
+                CallbackQueryHandler(producto_ia_categoria, pattern=PAT_IA_CAT),
+            ],
             PROD_UNIDAD: [
                 MessageHandler(texto_en_flujo(f_prod), producto_unidad_texto),
                 CallbackQueryHandler(producto_unidad_boton, pattern=PAT_PROD_UNIDAD),

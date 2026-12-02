@@ -33,6 +33,14 @@ export interface TiendaInfo extends Tienda {
   horarios: string[];
   /** AC-114 / AC-117: false si la tienda aún no tiene horario y productos activos. */
   publicada?: boolean;
+  /** HU-44: la tienda tiene el asistente de compra con IA activo (sin clave se oculta, BR-035). */
+  asistente?: boolean;
+}
+
+export interface RespuestaAsistente {
+  explicacion: string;
+  productos: Producto[];
+  sin_coincidencias: boolean;
 }
 
 export interface Categoria {
@@ -492,6 +500,8 @@ export const api = {
   pedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}`),
   volverAPedir: (id: number) => pedir<VolverAPedir>(`/pedidos/${id}/volver-a-pedir`, { method: "POST" }),
   cancelarPedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}/cancelar`, { method: "POST" }),
+  asistente: (tiendaId: number, consulta: string) =>
+    pedir<RespuestaAsistente>(`/tiendas/${tiendaId}/asistente`, { method: "POST", ...json({ consulta }) }),
   panel: (tiendaId: number) => pedir<ResumenPanel>(`/panel/tiendas/${tiendaId}`),
   panelVentas: (tiendaId: number) => pedir<VentasPanel>(`/panel/tiendas/${tiendaId}/ventas`),
   panelPedido: (tiendaId: number, pedidoId: number) => pedir<PedidoPanel>(`/panel/tiendas/${tiendaId}/pedidos/${pedidoId}`),

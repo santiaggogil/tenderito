@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models.catalogo import MODO_EXISTENCIAS, Producto
 from app.models.tienda import Categoria, Horario, Tienda, ZonaEnvio
 from app.services.catalogo_service import error, limpiar, listar_categorias, obtener_categoria
+from app.services import ia_service
 from app.services.checklist_service import visible_para_clientes
 from app.services.horario_service import DIAS, estado_atencion
 from app.services.inventario_service import catalogo_tienda, esta_disponible
@@ -77,6 +78,7 @@ def info_tienda(db: Session, tienda_id: int) -> dict:
         "zonas": [{"id": z.id, "nombre": z.nombre, "tarifa": int(round(z.tarifa))} for z in zonas],
         **_estado(atencion), "proximo_horario": atencion.proximo_horario,
         "publicada": visible_para_clientes(db, t.id),  # AC-117: el enlace de una tienda no publicada avisa
+        "asistente": ia_service.disponible(),  # HU-44: sin clave de IA la Mini App oculta el asistente (BR-035)
         "horarios": [f"{DIAS[h.dia_semana].capitalize()} {h.apertura:%H:%M}-{h.cierre:%H:%M}" for h in horarios],
     }
 
@@ -140,3 +142,36 @@ def detalle_producto(db: Session, producto_id: int) -> dict:
         None if datos["disponible"] else "Producto agotado: no se puede agregar al carrito por ahora"
     )
     return datos
+
+
+# ------------------------------------------------------------------ HU-44 asistente de compra
+
+SIN_COINCIDENCIAS = "No encontré productos para eso en esta tienda. Prueba con otras palabras o mira el catálogo."
+
+
+async def asistente_compra(db: Session, tienda_id: int, telegram_id, consulta: str) -> dict:
+    """AC-141 a AC-143: sugerencias solo de productos activos y disponibles de la tienda (BR-034).
+
+    A la IA solo se le envían id, nombre, categoría y unidad. Los ids que devuelva y no estén en esa
+    lista se descartan en ``ia_service``. Errores de IA → 503 con mensaje claro; el catálogo sigue (BR-035).
+    """
+    obtener_tienda(db, tienda_id)
+    if not ia_service.disponible():
+        raise error(503, "IA_NO_DISPONIBLE", "El asistente no está disponible ahora. Busca en el catálogo como siempre.")
+    if not ia_service.permitir(f"asistente:{telegram_id}"):  # RNF-007
+        raise error(429, "ESPERA_UN_MOMENTO", "Espera unos segundos antes de preguntarle de nuevo al asistente.")
+    categorias = {c.id: c.nombre for c in db.query(Categoria).filter(Categoria.tienda_id == tienda_id)}
+    disponibles = [p for p in productos_cliente(db, tienda_id) if p["disponible"]]
+    if not disponibles:
+        return {"explicacion": "Esta tienda aún no tiene productos disponibles.", "productos": [], "sin_coincidencias": True}
+    lista = [{"id": p["id"], "nombre": p["nombre"], "categoria": categorias.get(p["categoria_id"]), "unidad": p["unidad"]}
+             for p in disponibles]
+    try:
+        r = await ia_service.sugerir_productos(consulta, lista)
+    except ia_service.IAError as e:
+        raise error(503, e.code, f"{e.message} Busca en el catálogo como siempre.") from None
+    por_id = {p["id"]: p for p in disponibles}
+    productos = [por_id[i] for i in r["ids"]]
+    if not productos:
+        return {"explicacion": SIN_COINCIDENCIAS, "productos": [], "sin_coincidencias": True}
+    return {"explicacion": r["explicacion"] or "Esto te puede servir:", "productos": productos, "sin_coincidencias": False}

@@ -4,6 +4,7 @@ os.environ["TELEGRAM_WEBHOOK_SECRET"] = "secret"
 os.environ["MINIAPP_URL"] = "http://localhost"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["ENVIRONMENT"] = "test"
+os.environ["GEMINI_API_KEY"] = ""  # las pruebas nunca llaman a Gemini (aunque el .env local tenga clave)
 
 import pytest
 from fastapi.testclient import TestClient
@@ -91,7 +92,14 @@ def bot_env():
         def process(payload):
             loop.run_until_complete(app.process_update(Update.de_json(payload, app.bot)))
 
-        yield app, process, {"answer": answer, "edit": edit, "send": send, "log": log, "foto": foto, "documento": documento}
+        def esperar():
+            """Deja terminar las tareas en segundo plano (p. ej. la consulta a la IA, RNF-006)."""
+            pendientes = [t for t in asyncio.all_tasks(loop) if not t.done()]
+            if pendientes:
+                loop.run_until_complete(asyncio.wait(pendientes, timeout=5))
+
+        yield app, process, {"answer": answer, "edit": edit, "send": send, "log": log, "foto": foto, "documento": documento,
+                                 "esperar": esperar}
         loop.run_until_complete(app.shutdown())
         loop.close()
 

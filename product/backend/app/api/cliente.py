@@ -4,6 +4,7 @@ Todo exige ``Authorization: tma <initData>`` salvo la foto del producto, que se 
 ``<img src>`` (el navegador no puede enviar ese header) y solo expone fotos de productos activos.
 """
 from fastapi import APIRouter, Depends, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -54,6 +55,17 @@ async def get_foto(producto_id: int, db: Session = Depends(get_db)):
     file_id = exploracion_service.obtener_producto_activo(db, producto_id).foto_file_id
     contenido, tipo = await fotos_service.obtener_foto(file_id)
     return Response(content=contenido, media_type=tipo, headers={"Cache-Control": "public, max-age=86400"})
+
+
+class ConsultaAsistenteIn(BaseModel):
+    consulta: str = Field(min_length=3, max_length=200)
+
+
+@router.post("/tiendas/{tienda_id}/asistente")
+async def post_asistente(tienda_id: int, data: ConsultaAsistenteIn, db: Session = Depends(get_db),
+                         user: dict = Depends(get_current_user)):
+    """HU-44: asistente de compra con IA (solo productos activos y disponibles de esa tienda)."""
+    return await exploracion_service.asistente_compra(db, tienda_id, user["id"], data.consulta.strip())
 
 
 # ------------------------------------------------------------------ carrito (RF-018)

@@ -27,6 +27,8 @@ services:
         sync: false
       - key: DEMO_SEED_TOKEN         # habilita POST /api/v1/demo/cargar
         generateValue: true
+      - key: GEMINI_API_KEY          # opcional (bloque 5): vacía = funciones de IA ocultas
+        sync: false
       # Opcionales: si quedan vacías se derivan de RENDER_EXTERNAL_URL (la URL .onrender.com).
       - key: MINIAPP_URL             # https://<servicio>.onrender.com/app/
         sync: false

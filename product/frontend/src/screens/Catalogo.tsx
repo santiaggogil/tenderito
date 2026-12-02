@@ -1,6 +1,7 @@
 // RF-015 / RF-016: categorías y búsqueda de productos (AC-035, AC-075, AC-036, AC-037).
 import { useEffect, useState } from "react";
 import { api, ApiError, type Categoria, type Producto } from "../api";
+import { Asistente } from "../components/Asistente";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cargando, Foto, Mensaje, Precio } from "../components/Comunes";
 import { EstadoTienda, EstadoVacio } from "../components/Guia";
@@ -56,6 +57,8 @@ export function Catalogo() {
           !tienda.abierta && <p className="pista">Puedes explorar y armar tu carrito; confirmarás cuando abra.</p>
         )}
       </header>
+
+      <Asistente />
 
       <div className="buscador">
         <input type="search" placeholder={`Buscar en ${tienda.nombre}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto" />

@@ -200,3 +200,14 @@ export function escalaBarras(valores: number[]): number[] {
   const max = Math.max(0, ...valores);
   return valores.map((v) => (max > 0 ? Math.max(0, v) / max : 0));
 }
+
+// ------------------------------------------------------------------ asistente de compra (HU-44)
+
+/** RNF-007: pausa entre consultas del mismo usuario (el backend permite una cada 5 s). */
+export const ESPERA_ASISTENTE_MS = 5000;
+
+/** Entre 3 y 200 caracteres, con al menos una letra o número. */
+export function consultaAsistenteValida(texto: string): boolean {
+  const t = texto.trim();
+  return t.length >= 3 && t.length <= 200 && /[\p{L}\p{N}]/u.test(t);
+}

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     RENDER_EXTERNAL_URL: str = ""
     # Token para POST /api/v1/demo/cargar. Vacío = endpoint deshabilitado.
     DEMO_SEED_TOKEN: str = ""
+    # Bloque 5 (HU-43, HU-44): API gratuita de Gemini. Vacía = funciones de IA ocultas (BR-035, RNF-006).
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.8-flash"
 
     model_config = SettingsConfigDict(
         env_file=".env",

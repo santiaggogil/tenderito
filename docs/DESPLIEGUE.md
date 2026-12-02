@@ -59,6 +59,7 @@ Archivos involucrados:
 | `BOT_TOKEN` | El token de @BotFather (`123456789:AA...`). |
 | `TELEGRAM_WEBHOOK_SECRET` | Texto aleatorio con **solo** letras, números, `_` y `-` (regla de Telegram). Genéralo con: `python -c "import secrets;print(secrets.token_urlsafe(32))"` |
 | `DATABASE_URL` | La cadena de Neon del paso 1. |
+| `GEMINI_API_KEY` | *(Opcional, bloque 5)* Clave gratuita de Google AI Studio: <https://aistudio.google.com/apikey> → **Create API key**. Activa la ficha del producto desde la foto (bot) y el asistente de compra (Mini App). Si no la pones, esas funciones se ocultan y todo sigue funcionando a mano (BR-035). |
 
 Nunca los subas al repositorio: `.gitignore` excluye todos los `.env`.
 
@@ -78,6 +79,8 @@ Nunca los subas al repositorio: `.gitignore` excluye todos los `.env`.
    | `TELEGRAM_WEBHOOK_SECRET` | el secreto generado |
    | `MINIAPP_URL` | `https://<servicio>.onrender.com/app/` — o **déjala vacía** y se deriva de `RENDER_EXTERNAL_URL` |
    | `WEBHOOK_URL` | `https://<servicio>.onrender.com/api/v1/telegram/webhook` — o **vacía** (se deriva) |
+   | `GEMINI_API_KEY` | clave de Gemini (opcional; vacía = sin funciones de IA) |
+   | `GEMINI_MODEL` | opcional; por defecto `gemini-3.8-flash` (cámbiala si Google retira ese modelo) |
 
    `DEMO_SEED_TOKEN` la genera Render sola. `PYTHON_VERSION` (3.13.7), `NODE_VERSION` (22.16.0) y
    `ENVIRONMENT=production` ya vienen en el blueprint.
