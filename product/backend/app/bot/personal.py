@@ -15,7 +15,7 @@ from telegram.ext import (
 from app.bot.comun import CB_MIS_TIENDAS, _FlujoActivo, cb_tienda, ids, responder, teclado, texto_en_flujo, texto_error
 from app.db.session import SessionLocal
 from app.models.tienda import DOMICILIARIO, EMPLEADO
-from app.services import notificaciones_service, personal_service
+from app.services import contexto_service, notificaciones_service, personal_service
 from app.services.pedido_service import fecha_local
 from app.services.personal_service import NOMBRE_PERMISO, PERMISOS_EMPLEADO, PREFIJO_ENLACE
 from app.services.tienda_service import obtener_usuario_id
@@ -305,6 +305,8 @@ async def aceptar_codigo(update: Update, context: ContextTypes.DEFAULT_TYPE, cod
     db = SessionLocal()
     try:
         info = personal_service.aceptar_invitacion(db, codigo, usuario)
+        # HU-33: el rol recién aceptado queda como contexto activo.
+        contexto_service.elegir_contexto(db, update.effective_user.id, info["rol"], info["tienda_id"])
     except Exception as e:  # noqa: BLE001
         await update.effective_message.reply_text(texto_error(e, "aceptar invitación"))
         return False
@@ -314,7 +316,7 @@ async def aceptar_codigo(update: Update, context: ContextTypes.DEFAULT_TYPE, cod
         siguiente, filas = "Verás aquí los pedidos que te asignen: usa /entregas.", [[("🛵 Mis entregas", "ent_lista")]]
     else:
         permisos = ", ".join(info["permisos"]) or "ninguno por ahora (el administrador los asignará)"
-        siguiente, filas = f"Permisos: {permisos}.", [[("Mis tiendas", CB_MIS_TIENDAS)]]
+        siguiente, filas = f"Permisos: {permisos}.", [[("🏪 Ir al menú de la tienda", f"tienda_{info['tienda_id']}")]]
     await update.effective_message.reply_text(
         f"✅ ¡Listo! Ahora eres {info['rol_nombre']} de «{info['tienda']}».\n{siguiente}", reply_markup=teclado(filas))
     await notificaciones_service.notificar_invitacion_aceptada(info, bot=context.bot)

@@ -22,7 +22,7 @@ import warnings
 from datetime import time as dtime
 
 from pydantic import ValidationError
-from telegram import InlineKeyboardMarkup, Update
+from telegram import Update
 from telegram.ext import (
     Application,
     BaseHandler,
@@ -34,7 +34,7 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import catalogo, cliente, entregas, misdatos, pedidos, personal, promociones, reportes
+from app.bot import catalogo, cliente, entregas, inicio, misdatos, pedidos, personal, promociones, reportes
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -52,8 +52,8 @@ from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compati
 from app.core.config import settings
 from app.core.exceptions import mensaje_error
 from app.db.session import SessionLocal
-from app.models.tienda import Usuario, ZonaEnvio
-from app.services import personal_service
+from app.models.tienda import ZonaEnvio
+from app.services import contexto_service
 from app.schemas.tienda import HorarioConfig, ModalidadEntregaConfig, TiendaCreate, ZonaEnvioCreate
 from app.services.tienda_service import (
     configurar_horarios,
@@ -113,32 +113,12 @@ def _verificar(db, telegram_id, tienda_id: int) -> int:
 # ---------------------------------------------------------------- navegación
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """HU-32: bienvenida para el usuario nuevo; el existente va directo al menú de su rol activo (HU-33)."""
     context.user_data.pop("flujo", None)
     if context.args and context.args[0].lower().startswith(personal.PREFIJO_ENLACE):
         await personal.aceptar_codigo(update, context, context.args[0])  # deep link t.me/<bot>?start=inv_<codigo>
         return ConversationHandler.END
-    db = SessionLocal()
-    try:
-        tiendas = tiendas_usuario(db, update.effective_user.id)
-        usuario = db.query(Usuario).filter(Usuario.telegram_id == str(update.effective_user.id)).first()
-        es_domiciliario = bool(usuario) and personal_service.es_domiciliario_activo(db, usuario.id)
-    finally:
-        db.close()
-    if not tiendas:
-        texto = "¡Bienvenido! Explora las tiendas y haz tu pedido, o registra tu propia tienda."
-        filas = [[("Registrar tienda", CB_REG_START)]]
-    else:
-        texto = "¡Bienvenido! Selecciona una opción:"
-        filas = [[("Mis tiendas", CB_MIS_TIENDAS)], [("Registrar otra tienda", CB_REG_START)]]
-    if es_domiciliario:
-        filas.insert(0, [("🛵 Mis entregas", entregas.CB_ENT_LISTA)])
-    filas.append([("👤 Mis datos", misdatos.CB_MD_VER)])
-    filas.append([("🔑 Tengo un código de invitación", personal.CB_TENGO_CODIGO)])
-    markup = _teclado(filas)
-    if cliente.miniapp_disponible():  # el cliente abre el catálogo (Mini App) desde aquí
-        markup = InlineKeyboardMarkup([[cliente.boton_miniapp()], *markup.inline_keyboard])
-    await update.effective_message.reply_text(texto, reply_markup=markup)
-    return ConversationHandler.END
+    return await inicio.mostrar_inicio(update, context)
 
 
 async def mis_tiendas(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -152,46 +132,25 @@ async def mis_tiendas(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db.close()
     if not tiendas:
         await query.edit_message_text(
-            "No tienes tiendas registradas.", reply_markup=_teclado([[("Registrar tienda", CB_REG_START)]])
+            "🏪 Aún no tienes tiendas.\n👉 Registra la tuya o pide a un administrador tu código de invitación.",
+            reply_markup=_teclado([[("🏪 Registrar mi tienda", CB_REG_START)],
+                                   [("🔑 Tengo un código de invitación", personal.CB_TENGO_CODIGO)]]),
         )
     else:
         await query.edit_message_text(
-            "Selecciona una tienda:", reply_markup=_teclado([[(t.nombre, cb_tienda(t.id))] for t in tiendas])
+            "🏪 Tus tiendas. ¿En cuál quieres trabajar?",
+            reply_markup=_teclado([*[[(t.nombre, cb_tienda(t.id))] for t in tiendas], [("⬅️ Volver al menú", inicio.CB_MENU)]]),
         )
     return ConversationHandler.END
 
 
 async def menu_configuracion(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Menú de una tienda: fija el contexto (Administrador o Empleado de esa tienda) y muestra sus opciones."""
     query = update.callback_query
     await query.answer()
     context.user_data.pop("flujo", None)
     tienda_id = int(re.match(PAT_TIENDA, query.data).group(1))
-    db = SessionLocal()
-    try:
-        permisos = permisos_en_tienda(db, update.effective_user.id, tienda_id)
-    finally:
-        db.close()
-    if not permisos:
-        await query.edit_message_text("❌ No tiene permisos", reply_markup=_teclado([[("⬅️ Volver", CB_MIS_TIENDAS)]]))
-        return ConversationHandler.END
-    context.user_data["tienda_id"] = tienda_id
-    filas = []
-    if "pedidos" in permisos:
-        filas += [[("🧾 Pedidos", f"conf_pedidos_{tienda_id}")]]
-    if "catalogo" in permisos:
-        filas += [[("📂 Categorías", f"conf_categorias_{tienda_id}"), ("🛒 Productos", f"conf_productos_{tienda_id}")]]
-    if "disponibilidad" in permisos:
-        filas += [[("📦 Disponibilidad y existencias", f"conf_disponibilidad_{tienda_id}")]]
-    if "configuracion" in permisos:
-        filas += [[("👥 Personal", f"conf_personal_{tienda_id}"), ("🏷 Promociones", f"conf_promos_{tienda_id}")]]
-        filas += [[("📊 Historial y reportes", f"conf_hist_{tienda_id}")]]
-        filas += [
-            [("Horarios", f"conf_horarios_{tienda_id}")],
-            [("Modalidades y pedido mínimo", f"conf_modalidades_{tienda_id}")],
-            [("Zonas y tarifas", f"conf_zonas_{tienda_id}")],
-        ]
-    await query.edit_message_text("Menú de la tienda:", reply_markup=_teclado([*filas, [("⬅️ Volver", CB_MIS_TIENDAS)]]))
-    return ConversationHandler.END
+    return await inicio.menu_tienda(update, context, tienda_id)
 
 
 # ---------------------------------------------------------------- registro
@@ -200,25 +159,25 @@ async def reg_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.callback_query.answer()
     context.user_data["flujo"] = FLUJO_REGISTRO
     context.user_data["registro"] = {}
-    await update.callback_query.message.reply_text("Nombre de la tienda:")
+    await update.callback_query.message.reply_text("🏪 ¡Vamos a registrar tu tienda! Son 4 datos.\n1/4 ¿Cómo se llama tu tienda?")
     return NOMBRE
 
 
 async def reg_nombre(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["registro"]["nombre"] = update.message.text.strip()
-    await update.message.reply_text("Dirección:")
+    await update.message.reply_text("2/4 📍 ¿En qué dirección queda?")
     return DIRECCION
 
 
 async def reg_direccion(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["registro"]["direccion"] = update.message.text.strip()
-    await update.message.reply_text("Teléfono:")
+    await update.message.reply_text("3/4 📞 ¿A qué teléfono te pueden llamar?")
     return TELEFONO
 
 
 async def reg_telefono(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["registro"]["telefono"] = update.message.text.strip()
-    await update.message.reply_text("Categoría:")
+    await update.message.reply_text("4/4 🏷 ¿Qué tipo de tienda es? (por ejemplo: tienda de barrio, panadería, droguería)")
     return CATEGORIA
 
 
@@ -226,9 +185,9 @@ async def reg_categoria(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = context.user_data["registro"]
     data["categoria"] = update.message.text.strip()
     await update.message.reply_text(
-        f"Resumen:\n• Nombre: {data['nombre']}\n• Dirección: {data['direccion']}\n"
+        f"📝 Resumen de tu tienda:\n• Nombre: {data['nombre']}\n• Dirección: {data['direccion']}\n"
         f"• Teléfono: {data['telefono']}\n• Categoría: {data['categoria']}\n¿Confirmar?",
-        reply_markup=_teclado([[("Confirmar", CB_CONFIRMAR), ("Cancelar", CB_CANCELAR_REG)]]),
+        reply_markup=_teclado([[("✅ Confirmar", CB_CONFIRMAR), ("✖️ Cancelar", CB_CANCELAR_REG)]]),
     )
     return CONFIRMAR
 
@@ -240,12 +199,16 @@ async def reg_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     datos = context.user_data.pop("registro", {})
     db = SessionLocal()
     try:
-        registrar_tienda(
+        tienda = registrar_tienda(
             db, TiendaCreate(**datos),
             {"id": update.effective_user.id, "first_name": update.effective_user.first_name},
         )
+        # La tienda recién registrada queda como contexto activo (Administrador · <tienda>).
+        contexto_service.elegir_contexto(db, update.effective_user.id, "admin", tienda.id)
         await query.edit_message_text(
-            "✅ Tienda registrada con éxito.", reply_markup=_teclado([[("Mis tiendas", CB_MIS_TIENDAS)]])
+            f"✅ ¡Listo! «{tienda.nombre}» quedó registrada y ya eres su administrador.\n"
+            "👉 Sigue con los horarios, las zonas y tus productos desde el menú de la tienda.",
+            reply_markup=_teclado([[("🏪 Ir al menú de mi tienda", cb_tienda(tienda.id))]]),
         )
     except Exception as e:  # noqa: BLE001
         await query.edit_message_text(texto_error(e, "registrar tienda"))
@@ -258,7 +221,7 @@ async def reg_cancelar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.callback_query.answer()
     context.user_data.pop("flujo", None)
     context.user_data.pop("registro", None)
-    await update.callback_query.edit_message_text("Registro cancelado. Usa /start para volver al inicio.")
+    await update.callback_query.edit_message_text("Listo, cancelé el registro; no se guardó nada.\n👉 Usa /start para volver al inicio.")
     return ConversationHandler.END
 
 
@@ -474,7 +437,7 @@ async def zonas_recibir(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------- fallback / errores
 
 async def unknown_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.callback_query.answer("Opción no válida, usa /start", show_alert=True)
+    await update.callback_query.answer("Opción no válida o vencida. Usa /start para volver a tu menú.", show_alert=True)
 
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -487,7 +450,8 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
                 pass
         if update.effective_message:
             try:
-                await update.effective_message.reply_text(f"❌ {mensaje_error(context.error)}")
+                await update.effective_message.reply_text(
+                    f"❌ {mensaje_error(context.error)}\n👉 Inténtalo de nuevo o escribe /start para volver a tu menú.")
             except Exception:  # noqa: BLE001
                 logger.exception("No se pudo informar el error al usuario")
 
@@ -497,6 +461,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 def _fallbacks_navegacion() -> list[BaseHandler]:
     return [
         CommandHandler("start", start),
+        *inicio.handlers_navegacion(),
         CallbackQueryHandler(mis_tiendas, pattern=f"^{CB_MIS_TIENDAS}$"),
         CallbackQueryHandler(menu_configuracion, pattern=PAT_TIENDA),
         *catalogo.handlers_navegacion(),
@@ -572,8 +537,9 @@ def create_bot_app() -> Application:
     # va al final para que una foto de un flujo activo la atienda ese flujo); "opción no válida" en el grupo 1.
     for handler in (registro, *conversaciones_catalogo, *conversaciones_pedidos, *conversaciones_personal,
                     *conversaciones_entregas, *conversaciones_lote6, horarios, modalidades, zonas, *_fallbacks_navegacion(),
-                    *cliente.handlers_cliente()):
+                    *inicio.handlers_ayuda(), *cliente.handlers_cliente()):
         application.add_handler(handler, group=0)
+    application.add_handler(inicio.handler_pantalla(), group=-1)  # anota la pantalla para /ayuda (HU-35)
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)
     application.add_error_handler(error_handler)
     return application

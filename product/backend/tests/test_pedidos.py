@@ -9,7 +9,7 @@ from app.models.pedido import (
 )
 from app.models.tienda import RolTienda, Usuario
 from app.services.cliente_service import VERSION_AUTORIZACION
-from tests.bot_helpers import _foto, _texto, ultimo
+from tests.bot_helpers import _callback, _foto, _texto, ultimo
 
 CLIENTE, OTRO = 900, 901
 API = "/api/v1/tiendas/7"
@@ -372,10 +372,12 @@ def test_bot_catalogo_abre_la_mini_app(bot_env, tienda_cliente, monkeypatch):
     process(_comando("/catalogo"))
     boton = api["log"][-1]["reply_markup"].inline_keyboard[0][0]
     assert boton.web_app.url == "https://demo.trycloudflare.com/app/"
+    process(_callback("rol_set_cliente_0"))  # HU-33: el catálogo está en el menú del rol Cliente
     process(_comando("/start"))
     filas = api["log"][-1]["reply_markup"].inline_keyboard
     assert filas[0][0].web_app.url == "https://demo.trycloudflare.com/app/"
-    assert [b.callback_data for fila in filas[1:] for b in fila] == ["mis_tiendas", "reg_start", "md_ver", "inv_codigo"]
+    assert [b.callback_data for fila in filas[1:] for b in fila] == [
+        "cli_peds", "md_ver", "reg_start", "inv_codigo", "rol_ver", "ayuda_inicio"]
     process(_comando("/mis_pedidos"))
     assert "Aún no tienes pedidos" in ultimo(api)[0]  # lote 4: /mis_pedidos ya funciona
 

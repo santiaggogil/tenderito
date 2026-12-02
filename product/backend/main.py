@@ -29,11 +29,8 @@ MINIAPP_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 async def configurar_bot_telegram(bot) -> None:
     """Comandos, botón de menú que abre la Mini App y, si se configuró, el webhook."""
-    await bot.set_my_commands([
-        BotCommand("start", "Inicio"),
-        BotCommand("catalogo", "Ver catálogo"),
-        BotCommand("mis_pedidos", "Mis pedidos")
-    ])
+    from app.bot.inicio import COMANDOS  # HU-35: comandos con descripción, incluye /ayuda y /rol
+    await bot.set_my_commands([BotCommand(comando, descripcion) for comando, descripcion in COMANDOS])
     if settings.MINIAPP_URL.startswith("https://"):
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(text="Catálogo", web_app=WebAppInfo(url=settings.MINIAPP_URL)))

@@ -11,6 +11,9 @@ class Usuario(Base):
     id = Column(Integer, primary_key=True, index=True)
     telegram_id = Column(String, unique=True, index=True, nullable=False)
     nombre = Column(String, nullable=False)
+    # Contexto activo en el bot (HU-33): rol y tienda elegidos con "Cambiar de rol"; null = el predeterminado.
+    rol_activo = Column(String, nullable=True)
+    tienda_activa_id = Column(Integer, nullable=True)
 
 class Tienda(Base):
     __tablename__ = "tiendas"

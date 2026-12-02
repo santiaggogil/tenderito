@@ -103,12 +103,18 @@ def es_error_negocio(e: Exception) -> bool:
     return isinstance(e, (ValidationError, BaseAppException)) or hasattr(e, "detail")
 
 
-def texto_error(e: Exception, contexto: str = "operación del bot") -> str:
-    """Mensaje para el usuario (solo ``message``). Los errores inesperados se registran con traza,
-    para que un fallo de programación no quede oculto tras "Ocurrió un error"."""
-    if not es_error_negocio(e):
+SIGUIENTE_NEGOCIO = "Revisa el dato e inténtalo de nuevo. Si tienes dudas, escribe /ayuda."
+SIGUIENTE_INESPERADO = "Algo falló de nuestro lado. Inténtalo de nuevo en un momento o escribe /start para volver a tu menú."
+
+
+def texto_error(e: Exception, contexto: str = "operación del bot", siguiente: str | None = None) -> str:
+    """Mensaje para el usuario (solo ``message``) y qué hacer después (HU-45). Los errores inesperados
+    se registran con traza, para que un fallo de programación no quede oculto tras "Ocurrió un error"."""
+    negocio = es_error_negocio(e)
+    if not negocio:
         logger.error("Error inesperado en %s", contexto, exc_info=e)
-    return f"❌ {mensaje_error(e)}"
+    paso = siguiente or (SIGUIENTE_NEGOCIO if negocio else SIGUIENTE_INESPERADO)
+    return f"❌ {mensaje_error(e)}\n👉 {paso}"
 
 
 async def responder(update: Update, texto: str, reply_markup=None):

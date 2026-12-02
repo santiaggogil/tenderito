@@ -77,13 +77,16 @@ def test_callback_desconocido_responde_opcion_no_valida(bot_env):
     assert "Opción no válida" in str(api["answer"].await_args)
 
 
-def test_start_admin_muestra_mis_tiendas_y_registrar(bot_env, tienda_admin):
+def test_start_admin_va_directo_al_menu_de_su_tienda(bot_env, tienda_admin):
+    """HU-33 (antes: "Mis tiendas / Registrar"): el administrador existente ve el menú de su tienda."""
     app, process, api = bot_env
     process(_texto("/start") | {"message": {**_texto("/start")["message"],
                                              "entities": [{"type": "bot_command", "offset": 0, "length": 6}]}})
     kwargs = api["send"].await_args.kwargs
     botones = [b.callback_data for fila in kwargs["reply_markup"].inline_keyboard for b in fila]
-    assert botones == ["mis_tiendas", "reg_start", "md_ver", "inv_codigo"]
+    assert kwargs["text"].startswith("🏪 Administrador · T")
+    assert botones[0] == "conf_pedidos_7" and "conf_zonas_7" in botones
+    assert botones[-2:] == ["rol_ver", "ayuda_inicio"]
 
 
 def test_error_de_negocio_muestra_solo_message():

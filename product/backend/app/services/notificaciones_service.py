@@ -42,6 +42,12 @@ async def enviar_foto(chat_id, file_id: str, texto: str, bot=None) -> bool:
         return False
 
 
+def para(rol: str, tienda: str | None, texto: str) -> str:
+    """HU-33: los avisos indican a qué rol y tienda van dirigidos (primera línea)."""
+    from app.services.contexto_service import encabezado_aviso
+    return f"{encabezado_aviso(rol, tienda)}\n{texto}"
+
+
 def texto_cliente(p: dict) -> str:
     texto = (
         f"✅ Tu pedido #{p['pedido_id']} en «{p['tienda']}» quedó Registrado.\n"
@@ -74,16 +80,16 @@ def texto_tienda(p: dict) -> str:
 
 async def notificar_pedido_registrado(p: dict) -> None:
     """AC-083: avisa al cliente y a la tienda (administrador y empleados con permiso de pedidos)."""
-    await enviar(p["cliente"]["telegram_id"], texto_cliente(p))
+    await enviar(p["cliente"]["telegram_id"], para("cliente", p["tienda"], texto_cliente(p)))
     for chat_id in p["destinatarios_tienda"]:
-        await enviar(chat_id, texto_tienda(p))
+        await enviar(chat_id, para("equipo", p["tienda"], texto_tienda(p)))
 
 
 async def notificar_comprobante(info: dict, file_id: str, bot=None) -> None:
     for chat_id in info["destinatarios_tienda"]:
-        await enviar_foto(chat_id, file_id, bot=bot, texto=
+        await enviar_foto(chat_id, file_id, bot=bot, texto=para("equipo", info.get("tienda"),
                           f"🧾 Comprobante de transferencia del pedido #{info['pedido_id']} "
-                          f"({info['cliente']}, total {pesos(info['total'])}). Valídalo antes de confirmar.")
+                          f"({info['cliente']}, total {pesos(info['total'])}). Valídalo antes de confirmar."))
 
 
 # ------------------------------------------------------------------ cambios de estado (HU-27, HU-28)
@@ -120,14 +126,14 @@ async def notificar_cambio_estado(info: dict, bot=None) -> None:
         texto = (f"❌ El cliente {info['cliente_nombre']} canceló el pedido #{info['pedido_id']} "
                  f"(total {pesos(info['total'])}).")
         for chat_id in info["destinatarios_tienda"]:
-            await enviar(chat_id, texto, bot=bot)
+            await enviar(chat_id, para("equipo", info.get("tienda"), texto), bot=bot)
         return
-    await enviar(info["cliente_telegram_id"], texto_cambio_cliente(info), bot=bot)
+    await enviar(info["cliente_telegram_id"], para("cliente", info.get("tienda"), texto_cambio_cliente(info)), bot=bot)
     if info["actor"] == "DOMICILIARIO":
         from app.services.pedido_service import NOMBRE_ESTADO
         texto = f"🛵 {info['domiciliario']} marcó el pedido #{info['pedido_id']} como {NOMBRE_ESTADO[info['estado']]}."
         for chat_id in info["destinatarios_tienda"]:
-            await enviar(chat_id, texto, bot=bot)
+            await enviar(chat_id, para("equipo", info.get("tienda"), texto), bot=bot)
 
 
 # ------------------------------------------------------------------ alertas de inventario (HU-11)
@@ -144,7 +150,7 @@ async def notificar_alertas(alertas: list[dict], bot=None) -> None:
     """AC-028 / AC-071: al Administrador y a los Empleados con permiso de disponibilidad."""
     for a in alertas:
         for chat_id in a["destinatarios"]:
-            await enviar(chat_id, texto_alerta(a), bot=bot)
+            await enviar(chat_id, para("equipo", a.get("tienda"), texto_alerta(a)), bot=bot)
 
 
 # ------------------------------------------------------------------ personal y domicilios (lote 5)
@@ -163,9 +169,10 @@ def texto_asignacion(d: dict) -> str:
 
 
 async def notificar_asignacion(info: dict, bot=None) -> None:
-    await enviar(info["domiciliario_telegram_id"], texto_asignacion(info), bot=bot)
+    await enviar(info["domiciliario_telegram_id"], para("domiciliario", info.get("tienda"), texto_asignacion(info)), bot=bot)
     if info.get("anterior_telegram_id"):
-        await enviar(info["anterior_telegram_id"], f"ℹ️ El pedido #{info['id']} se reasignó a otro domiciliario.", bot=bot)
+        await enviar(info["anterior_telegram_id"], para("domiciliario", info.get("tienda"),
+                     f"ℹ️ El pedido #{info['id']} se reasignó a otro domiciliario. Ya no tienes que entregarlo."), bot=bot)
 
 
 async def notificar_novedad(info: dict, bot=None) -> None:
@@ -173,9 +180,10 @@ async def notificar_novedad(info: dict, bot=None) -> None:
     texto = (f"⚠️ Novedad en la entrega del pedido #{info['pedido_id']} ({info['cliente']}, {info['direccion']}).\n"
              f"Domiciliario: {info['domiciliario']}\n{info['descripcion']}")
     for chat_id in info["destinatarios_tienda"]:
-        await enviar(chat_id, texto, bot=bot)
+        await enviar(chat_id, para("equipo", info.get("tienda"), texto), bot=bot)
 
 
 async def notificar_invitacion_aceptada(info: dict, bot=None) -> None:
     for chat_id in info["admins"]:
-        await enviar(chat_id, f"👤 {info['usuario']} se unió a «{info['tienda']}» como {info['rol_nombre']}.", bot=bot)
+        await enviar(chat_id, para("admin", info["tienda"],
+                                   f"👤 {info['usuario']} se unió a «{info['tienda']}» como {info['rol_nombre']}."), bot=bot)
