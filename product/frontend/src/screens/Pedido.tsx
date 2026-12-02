@@ -4,6 +4,7 @@ import { api, ApiError, type PedidoDetalle } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cargando, Mensaje } from "../components/Comunes";
 import { ChipEstadoPedido, LineaTiempo } from "../components/Guia";
+import { HojaConfirmacion } from "../components/Panel";
 import { useApp } from "../estado";
 import { pesos } from "../logica";
 import { vibrar } from "../telegram";
@@ -15,6 +16,8 @@ export function Pedido({ pedidoId }: { pedidoId: number }) {
   const [actualizando, setActualizando] = useState(false);
   const [repitiendo, setRepitiendo] = useState(false);
   const [actualizado, setActualizado] = useState<Date | null>(null);
+  const [confirmarCancelacion, setConfirmarCancelacion] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
 
   const cargar = useCallback(async () => {
     setActualizando(true);
@@ -36,6 +39,24 @@ export function Pedido({ pedidoId }: { pedidoId: number }) {
     document.addEventListener("visibilitychange", alVolver);
     return () => document.removeEventListener("visibilitychange", alVolver);
   }, [cargar]);
+
+  /** AC-085: solo en Registrado (el backend lo valida con la misma máquina de estados que el bot). */
+  async function cancelar() {
+    setCancelando(true);
+    setError(null);
+    try {
+      setPedido(await api.cancelarPedido(pedidoId));
+      setActualizado(new Date());
+      vibrar("success");
+    } catch (e) {
+      vibrar("error");
+      setError(e instanceof ApiError ? e.message : "No pudimos cancelar el pedido");
+      await cargar();
+    } finally {
+      setCancelando(false);
+      setConfirmarCancelacion(false);
+    }
+  }
 
   async function volverAPedir() {
     if (!pedido) return;
@@ -112,7 +133,20 @@ export function Pedido({ pedidoId }: { pedidoId: number }) {
       </section>
 
       {pedido.puede_cancelar && (
-        <p className="pista centrado">¿Necesitas cancelarlo? Hazlo desde el chat del bot con /mis_pedidos mientras siga Registrado.</p>
+        <section className="cancelar-pedido">
+          <button className="boton-secundario boton-peligro-suave" onClick={() => setConfirmarCancelacion(true)}>
+            ✖️ Cancelar pedido
+          </button>
+          <p className="pista centrado">Puedes cancelarlo mientras la tienda no lo haya confirmado.</p>
+        </section>
+      )}
+      {confirmarCancelacion && (
+        <HojaConfirmacion
+          titulo="¿Cancelar tu pedido?"
+          texto={`El pedido #${pedido.id} de ${pedido.tienda} se cancelará y le avisaremos a la tienda. Esta acción no se puede deshacer.`}
+          etiqueta="Sí, cancelar" peligro ocupado={cancelando}
+          onConfirmar={cancelar} onCerrar={() => setConfirmarCancelacion(false)}
+        />
       )}
 
       <BotonPrincipal

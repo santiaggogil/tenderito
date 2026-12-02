@@ -13,6 +13,7 @@ from app.api.catalogo import router as catalogo_router
 from app.api.cliente import router as cliente_router
 from app.api.demo import router as demo_router
 from app.api.diagnostico import router as diagnostico_router
+from app.api.panel import router as panel_router
 from app.core.exceptions import BaseAppException, app_exception_handler, validation_exception_handler, http_exception_handler
 from app.bot import bot_app
 from telegram import BotCommand, MenuButtonWebApp, WebAppInfo
@@ -72,6 +73,7 @@ app.include_router(catalogo_router, prefix=settings.API_V1_STR)
 app.include_router(cliente_router, prefix=settings.API_V1_STR)
 app.include_router(demo_router, prefix=settings.API_V1_STR)
 app.include_router(diagnostico_router, prefix=settings.API_V1_STR)
+app.include_router(panel_router, prefix=settings.API_V1_STR)
 
 
 

@@ -148,3 +148,55 @@ export function faltanteMinimo(subtotal: number, minimo: number, modalidad: Chec
   if (modalidad !== "DOMICILIO" || minimo <= 0 || subtotal >= minimo) return null;
   return `El pedido mínimo para domicilio es ${pesos(minimo)}. Te faltan ${pesos(minimo - subtotal)}.`;
 }
+
+// ------------------------------------------------------------------ panel de la tienda (HU-41, HU-42)
+
+/** HU-41: el bot abre la Mini App en modo tienda con ``?panel=<tienda_id>`` (o inicio ``panel_<id>``). */
+export function panelDelEnlace(search: string, startParam?: string | null): number | null {
+  const porUrl = new URLSearchParams(search).get("panel");
+  const porInicio = /^panel_(\d{1,9})$/i.exec((startParam ?? "").trim())?.[1] ?? null;
+  const valor = (porUrl ?? porInicio ?? "").trim();
+  if (!/^\d{1,9}$/.test(valor)) return null;
+  const id = Number(valor);
+  return id > 0 ? id : null;
+}
+
+/** "ahora", "hace 12 min", "hace 2 h 5 min", "hace 3 d". */
+export function tiempoTranscurrido(minutos: number): string {
+  const m = Math.max(0, Math.floor(minutos));
+  if (m < 1) return "ahora";
+  if (m < 60) return `hace ${m} min`;
+  if (m < 24 * 60) {
+    const h = Math.floor(m / 60);
+    const resto = m % 60;
+    return resto ? `hace ${h} h ${resto} min` : `hace ${h} h`;
+  }
+  return `hace ${Math.floor(m / (24 * 60))} d`;
+}
+
+/** Un pedido Registrado que espera más de 15 minutos se resalta. */
+export function esperaLarga(estado: EstadoPedido, minutos: number): boolean {
+  return estado === "REGISTRADO" && minutos >= 15;
+}
+
+/** $1.250.000 → "$1,3M", $45.000 → "$45k", $800 → "$800" (etiquetas de la gráfica). */
+export function pesosCortos(valor: number): string {
+  if (valor >= 1_000_000) return `$${(valor / 1_000_000).toFixed(1).replace(/\.0$/, "").replace(".", ",")}M`;
+  if (valor >= 1_000) return `$${Math.round(valor / 1000)}k`;
+  return `$${Math.round(valor)}`;
+}
+
+const DIAS_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+
+/** "2026-11-30" → { dia: "lun", fecha: "30/11" } (sin zona horaria: la fecha ya es de Colombia). */
+export function etiquetaDia(iso: string): { dia: string; fecha: string } {
+  const [a, m, d] = iso.split("-").map(Number);
+  const fecha = new Date(Date.UTC(a, m - 1, d));
+  return { dia: DIAS_CORTOS[fecha.getUTCDay()], fecha: `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}` };
+}
+
+/** Alturas proporcionales (0..1) de las barras; con todo en cero, todas en 0. */
+export function escalaBarras(valores: number[]): number[] {
+  const max = Math.max(0, ...valores);
+  return valores.map((v) => (max > 0 ? Math.max(0, v) / max : 0));
+}

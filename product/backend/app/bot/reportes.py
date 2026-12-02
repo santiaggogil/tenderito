@@ -6,6 +6,7 @@
   * Reporte: periodo → mensaje de texto estructurado (AC-064, AC-098, AC-099).
 El periodo viaja en el callback_data: HOY | SEMANA | MES | R<aaaammdd>x<aaaammdd>.
 """
+import logging
 import re
 from datetime import date
 
@@ -16,9 +17,12 @@ from app.bot.comun import CB_MIS_TIENDAS, _FlujoActivo, cb_tienda, ids, responde
 from app.db.session import SessionLocal
 from app.models.pedido import ESTADOS_PEDIDO
 from app.models.tienda import Tienda
+from app.services import grafica_service
 from app.services import reportes_service as rep
 from app.services.pedido_service import NOMBRE_ESTADO, pesos
 from app.services.tienda_service import obtener_usuario_id
+
+logger = logging.getLogger("app.bot")
 
 RANGO_TEXTO = 600
 FLUJO_RANGO = "rango_reporte"
@@ -83,13 +87,21 @@ async def _siguiente(update: Update, context, modo: str, t: int, codigo: str):
     try:
         desde, hasta, etiqueta = decodificar(codigo)
         datos = rep.reporte(db, t, obtener_usuario_id(db, update.effective_user.id), desde, hasta)
-        texto = rep.texto_reporte(db.get(Tienda, t).nombre, etiqueta, datos)
+        nombre = db.get(Tienda, t).nombre
+        texto = rep.texto_reporte(nombre, etiqueta, datos)
     except Exception as e:  # noqa: BLE001
         await responder(update, texto_error(e, "reporte"), teclado([[("⬅️ Volver", cb_menu(t))]]))
         return ConversationHandler.END
     finally:
         db.close()
     await responder(update, texto, teclado([[("📊 Otro periodo", f"rep_per_{t}")], [("⬅️ Volver", cb_menu(t))]]))
+    if datos is not None:  # HU-42 / AC-135; sin datos solo el mensaje (AC-137)
+        try:
+            png = grafica_service.png_reporte(nombre, etiqueta, datos["por_dia"], datos["mas_pedidos"])
+            await context.bot.send_photo(chat_id=update.effective_chat.id, photo=png,
+                                         caption=f"📈 Ventas por día y productos más solicitados · {etiqueta}")
+        except Exception:  # noqa: BLE001  (el reporte en texto ya se envió)
+            logger.exception("No se pudo enviar la gráfica del reporte de la tienda %s", t)
     return ConversationHandler.END
 
 

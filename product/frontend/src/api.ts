@@ -239,6 +239,92 @@ export interface VolverAPedir {
   carrito: Carrito;
 }
 
+// ------------------------------------------------------------------ panel de la tienda (HU-41, HU-42)
+
+export interface IndicadoresPanel {
+  pedidos_hoy: number;
+  ventas_hoy: number;
+  entregados_hoy: number;
+  pendientes: number;
+  agotados: number;
+  bajos: number;
+  agotados_lista: string[];
+  bajos_lista: string[];
+}
+
+export interface TarjetaPedido {
+  id: number;
+  cliente: string;
+  total: number;
+  modalidad: Modalidad;
+  modalidad_nombre: string;
+  medio_pago: MedioPago;
+  minutos: number;
+  espera_comprobante: boolean;
+}
+
+export interface ColumnaTablero {
+  estado: EstadoPedido;
+  nombre: string;
+  cantidad: number;
+  pedidos: TarjetaPedido[];
+}
+
+export interface ResumenPanel {
+  tienda: Pick<Tienda, "id" | "nombre" | "abierta" | "mensaje_horario" | "proximo_horario" | "cerrada_temporalmente" |
+    "motivo_cierre" | "reapertura">;
+  rol: string | null;
+  es_admin: boolean;
+  indicadores: IndicadoresPanel;
+  tablero: ColumnaTablero[];
+}
+
+export interface AccionPedido {
+  destino: EstadoPedido;
+  etiqueta: string;
+  requiere_motivo: boolean;
+  confirmacion: string;
+}
+
+export interface PedidoPanel {
+  id: number;
+  estado: EstadoPedido;
+  estado_nombre: string;
+  modalidad: Modalidad;
+  modalidad_nombre: string;
+  medio_pago: MedioPago;
+  medio_pago_nombre: string;
+  subtotal: number;
+  descuento: number;
+  costo_domicilio: number;
+  total: number;
+  creado_en: string;
+  minutos: number;
+  direccion: string | null;
+  zona: string | null;
+  observaciones: string | null;
+  motivo: string | null;
+  cliente: { nombre: string; telefono: string };
+  domiciliario: string | null;
+  items: { nombre: string; unidad: string; cantidad: number; precio_unitario: number; subtotal: number }[];
+  historial: { estado: string; fecha: string; motivo: string | null; responsable: string }[];
+  transferencia: boolean;
+  tiene_comprobante: boolean;
+  espera_comprobante: boolean;
+  acciones: AccionPedido[];
+  puede_asignar: boolean;
+  domiciliarios: { usuario_id: number; nombre: string }[];
+  entrega_domiciliario: boolean;
+}
+
+export interface VentasPanel {
+  etiqueta: string;
+  hay_datos: boolean;
+  ventas: number;
+  por_dia: { fecha: string; ventas: number; pedidos: number }[];
+  mas_pedidos: { producto: string; unidades: number }[];
+}
+
 /**
  * Error de una llamada a la API. ``code``:
  * - el ``code`` del backend ({"code", "message"}) cuando respondió con error HTTP;
@@ -405,6 +491,30 @@ export const api = {
   misPedidos: () => pedir<PedidoResumen[]>("/pedidos"),
   pedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}`),
   volverAPedir: (id: number) => pedir<VolverAPedir>(`/pedidos/${id}/volver-a-pedir`, { method: "POST" }),
+  cancelarPedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}/cancelar`, { method: "POST" }),
+  panel: (tiendaId: number) => pedir<ResumenPanel>(`/panel/tiendas/${tiendaId}`),
+  panelVentas: (tiendaId: number) => pedir<VentasPanel>(`/panel/tiendas/${tiendaId}/ventas`),
+  panelPedido: (tiendaId: number, pedidoId: number) => pedir<PedidoPanel>(`/panel/tiendas/${tiendaId}/pedidos/${pedidoId}`),
+  panelCambiarEstado: (tiendaId: number, pedidoId: number, destino: EstadoPedido, motivo?: string) =>
+    pedir<PedidoPanel>(`/panel/tiendas/${tiendaId}/pedidos/${pedidoId}/estado`, {
+      method: "POST", ...json({ destino, motivo: motivo?.trim() || null }),
+    }),
+  panelAsignar: (tiendaId: number, pedidoId: number, domiciliarioId: number) =>
+    pedir<PedidoPanel>(`/panel/tiendas/${tiendaId}/pedidos/${pedidoId}/domiciliario`, {
+      method: "POST", ...json({ domiciliario_id: domiciliarioId }),
+    }),
+  /** El comprobante exige initData: se descarga con el header y se muestra como URL local (blob). */
+  panelComprobante: async (tiendaId: number, pedidoId: number): Promise<string> => {
+    const r = await fetch(`${BASE}/panel/tiendas/${tiendaId}/pedidos/${pedidoId}/comprobante`, {
+      headers: { Authorization: `tma ${initData()}` },
+    });
+    if (!r.ok) {
+      const datos = await r.json().catch(() => ({} as Record<string, unknown>));
+      throw new ApiError(r.status, String(datos.code ?? `HTTP_${r.status}`),
+                         String(datos.message ?? "No pudimos cargar el comprobante. Intenta de nuevo."));
+    }
+    return URL.createObjectURL(await r.blob());
+  },
   previsualizar: async (tiendaId: number, checkout: Checkout) =>
     validarPrevisualizacion(
       await pedir<unknown>(`/tiendas/${tiendaId}/pedidos/previsualizar`, { method: "POST", ...json(cuerpoCheckout(checkout)) }),

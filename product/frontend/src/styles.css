@@ -278,6 +278,92 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .lt-actual .lt-nombre { color: var(--tenderito); }
 .lt-fallido .lt-nombre { color: var(--peligro); }
 
+/* ---------- panel de la tienda (HU-41, HU-42) ---------- */
+.panel-cabeza { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 2px 14px; }
+.panel-cabeza > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.panel-rol { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--tenderito); background: var(--tenderito-suave); padding: 3px 10px; border-radius: 999px; }
+.subtitulo-espacio { margin-top: 18px; }
+
+.indicadores { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.indicadores > li:first-child { grid-column: span 2; }
+.indicador { background: var(--seccion); border-radius: var(--radio); padding: 12px 14px; box-shadow: var(--sombra); display: grid;
+  grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; animation: entrar 260ms ease-out both; }
+.ind-icono { grid-row: span 2; font-size: 20px; width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--bg2); }
+.ind-valor { font-size: 20px; line-height: 1.1; }
+.ind-nombre { font-size: 12px; color: var(--pista); }
+.ind-ok .ind-icono { background: var(--tenderito-suave); }
+.ind-ok .ind-valor { color: var(--tenderito); }
+.ind-alerta .ind-icono { background: var(--bg2); background: color-mix(in srgb, var(--enlace) 14%, transparent); }
+.ind-alerta .ind-valor { color: var(--enlace); }
+.ind-peligro .ind-icono { background: var(--peligro-suave); }
+.ind-peligro .ind-valor { color: var(--peligro); }
+.ind-aviso .ind-icono { background: var(--aviso-suave); }
+.ind-aviso .ind-valor { color: var(--aviso); }
+
+.pestanas { display: flex; gap: 6px; overflow-x: auto; margin: 0 -14px 12px; padding: 0 14px 2px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.pestanas::-webkit-scrollbar { display: none; }
+.pestana { border: 0; background: var(--bg2); border-radius: 999px; padding: 8px 12px; white-space: nowrap; font-weight: 600; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px; scroll-snap-align: start; }
+.pestana-activa { background: var(--tenderito); color: #fff; }
+.pestana-contador { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; background: var(--seccion); color: var(--pista); }
+.pestana-contador-lleno { color: var(--tenderito); }
+.pestana-activa .pestana-contador { background: rgba(255, 255, 255, 0.25); color: #fff; }
+
+.tablero { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tablero-vacio { text-align: center; color: var(--pista); margin: 10px 0 4px; }
+.tarjeta-tablero { width: 100%; text-align: left; border: 1px solid var(--separador); background: var(--bg); border-radius: var(--radio-chico);
+  padding: 12px; display: flex; flex-direction: column; gap: 4px; animation: entrar 220ms ease-out both; }
+.tarjeta-urgente { border-color: var(--aviso); box-shadow: 0 0 0 3px var(--aviso-suave); }
+.tt-cabeza, .tt-pie { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tt-tiempo { font-size: 12px; color: var(--pista); }
+.tt-tiempo-urgente { color: var(--aviso); font-weight: 700; }
+.tt-cliente { font-weight: 600; }
+.tt-aviso { font-size: 12px; color: var(--aviso); }
+
+.lista-simple { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+
+.grafica { margin: 0; }
+.grafica svg { width: 100%; height: auto; display: block; overflow: visible; }
+.grafica-eje { stroke: var(--separador); stroke-width: 1.5; }
+.grafica-barra { fill: var(--tenderito); transform-box: fill-box; transform-origin: bottom; animation: crecer 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.grafica-barra-vacia { fill: var(--separador); }
+.grafica-valor { font-size: 9px; font-weight: 700; fill: var(--texto); text-anchor: middle; }
+.grafica-dia { font-size: 10px; font-weight: 600; fill: var(--texto); text-anchor: middle; }
+.grafica-fecha { font-size: 8.5px; fill: var(--pista); text-anchor: middle; }
+.grafica-vacia { text-align: center; color: var(--pista); margin: 8px 0; }
+@keyframes crecer { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+.top-productos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.top-productos li { display: grid; grid-template-columns: minmax(0, 1.2fr) 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
+.top-nombre { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-puesto { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--tenderito-suave); color: var(--tenderito); font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.top-barra { height: 10px; border-radius: 999px; background: var(--tenderito-suave); overflow: hidden; }
+.top-barra > span { display: block; height: 100%; border-radius: 999px; background: var(--tenderito); animation: crecerX 520ms ease-out both; transform-origin: left; }
+@keyframes crecerX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.comprobante { display: flex; flex-direction: column; gap: 10px; border-left: 4px solid var(--aviso); }
+.comprobante-ok { border-left-color: var(--tenderito); }
+.comprobante-img { width: 100%; border-radius: var(--radio-chico); animation: entrar 220ms ease-out; }
+
+.asignar { display: flex; gap: 8px; }
+.asignar .boton { width: auto; white-space: nowrap; }
+.acciones-pedido { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.boton-peligro { background: var(--peligro); box-shadow: 0 4px 14px rgba(229, 57, 53, 0.25); }
+.boton-peligro:active:not(:disabled) { background: var(--peligro); }
+.boton-peligro-suave { background: var(--peligro-suave); color: var(--peligro); width: 100%; }
+.cancelar-pedido { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+
+/* ---------- hoja de confirmación ---------- */
+.hoja-fondo { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.42); z-index: 20; display: flex; align-items: flex-end; justify-content: center; animation: aparecer 160ms ease-out; }
+.hoja { width: 100%; max-width: 640px; background: var(--seccion); border-radius: 22px 22px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 10px; animation: subir 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.hoja h2 { margin: 4px 0 0; font-size: 18px; }
+.hoja p { margin: 0; color: var(--pista); }
+.hoja-asa { width: 40px; height: 4px; border-radius: 4px; background: var(--separador); align-self: center; }
+.hoja-acciones { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 6px; }
+@keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
+@keyframes subir { from { transform: translateY(100%); } to { transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

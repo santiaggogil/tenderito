@@ -11,7 +11,9 @@ import { Confirmado } from "./screens/Confirmado";
 import { Detalle } from "./screens/Detalle";
 import { Resumen } from "./screens/Resumen";
 import { Tiendas } from "./screens/Tiendas";
-import { enTelegram } from "./telegram";
+import { panelDelEnlace } from "./logica";
+import { PanelTienda } from "./panel/PanelTienda";
+import { enTelegram, parametroInicio } from "./telegram";
 
 function Pantallas() {
   const { pantalla, puedeVolver, volver, reiniciarEn, aviso, abriendoEnlace, ir, tienda, carrito } = useApp();
@@ -60,13 +62,16 @@ export default function App() {
   if (!enTelegram()) {
     return (
       <div className="pantalla">
-        <header className="encabezado"><h1>Mi Tienda Express</h1></header>
+        <header className="encabezado"><h1>Tenderito</h1></header>
         <Mensaje tipo="aviso">
           Abre esta aplicación desde el bot de Telegram (comando /catalogo o el botón «Catálogo») para identificarte y hacer pedidos.
         </Mensaje>
       </div>
     );
   }
+  // HU-41: modo tienda (/app/?panel=<tienda_id>), abierto desde "📊 Panel" en el menú de la tienda del bot.
+  const panel = panelDelEnlace(window.location.search, parametroInicio());
+  if (panel !== null) return <PanelTienda tiendaId={panel} />;
   return (
     <ProveedorEstado>
       <Pantallas />

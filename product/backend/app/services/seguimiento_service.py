@@ -24,7 +24,8 @@ from app.services import carrito_service
 from app.services.catalogo_service import error
 from app.services.inventario_service import esta_disponible
 from app.services.pedido_service import (
-    CLIENTE, NOMBRE_ESTADO, NOMBRE_MODALIDAD, NOMBRE_PAGO, _cliente_de, fecha_local, transiciones_disponibles,
+    CLIENTE, NOMBRE_ESTADO, NOMBRE_MODALIDAD, NOMBRE_PAGO, _cliente_de, cambiar_estado, fecha_local,
+    transiciones_disponibles,
 )
 
 RUTA = {
@@ -116,6 +117,12 @@ def detalle(db: Session, telegram_id, pedido_id: int) -> dict:
         "puede_cancelar": CANCELADO in transiciones_disponibles(pedido, CLIENTE),
         "puede_volver_a_pedir": pedido.estado == ENTREGADO,
     }
+
+
+def cancelar(db: Session, telegram_id, usuario_id: int, pedido_id: int) -> dict:
+    """AC-085 desde la Mini App: el mismo ``cambiar_estado`` que usa /mis_pedidos en el bot."""
+    _pedido_del_cliente(db, telegram_id, pedido_id)
+    return cambiar_estado(db, pedido_id, CANCELADO, CLIENTE, usuario_id)
 
 
 def volver_a_pedir(db: Session, telegram_id, usuario_id: int, pedido_id: int) -> dict:

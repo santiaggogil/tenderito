@@ -126,21 +126,50 @@ def reporte(db: Session, tienda_id: int, admin_id: int, desde: date, hasta: date
         return None
     por_estado = Counter(p.estado for p in pedidos)
     entregados = [p for p in pedidos if p.estado == ENTREGADO]
-    validos = [p.id for p in pedidos if p.estado not in (CANCELADO, RECHAZADO)]
-    mas_pedidos = []
-    if validos:
-        filas = (db.query(ItemPedido.nombre, ItemPedido.unidad, func.sum(ItemPedido.cantidad).label("unidades"))
-                 .filter(ItemPedido.pedido_id.in_(validos))
-                 .group_by(ItemPedido.nombre, ItemPedido.unidad)
-                 .order_by(func.sum(ItemPedido.cantidad).desc(), ItemPedido.nombre).limit(top).all())
-        mas_pedidos = [{"producto": f"{n} ({u})", "unidades": int(c)} for n, u, c in filas]
     return {
         "total_pedidos": len(pedidos),
         "por_estado": {e: por_estado.get(e, 0) for e in ESTADOS_PEDIDO if por_estado.get(e)},
         "ventas": sum(p.total for p in entregados), "entregados": len(entregados),
-        "mas_pedidos": mas_pedidos,
+        "mas_pedidos": mas_pedidos(db, pedidos, top),
+        "por_dia": ventas_por_dia(pedidos, desde, hasta),  # HU-42: gráfica del reporte
         **inventario_critico(db, tienda_id),
     }
+
+
+def mas_pedidos(db: Session, pedidos: list[Pedido], top: int = 5) -> list[dict]:
+    """Unidades pedidas por producto, sin pedidos Rechazados ni Cancelados."""
+    validos = [p.id for p in pedidos if p.estado not in (CANCELADO, RECHAZADO)]
+    if not validos:
+        return []
+    filas = (db.query(ItemPedido.nombre, ItemPedido.unidad, func.sum(ItemPedido.cantidad).label("unidades"))
+             .filter(ItemPedido.pedido_id.in_(validos))
+             .group_by(ItemPedido.nombre, ItemPedido.unidad)
+             .order_by(func.sum(ItemPedido.cantidad).desc(), ItemPedido.nombre).limit(top).all())
+    return [{"producto": f"{n} ({u})", "unidades": int(c)} for n, u, c in filas]
+
+
+def dia_local(p: Pedido) -> date:
+    return (p.creado_en - OFFSET_COLOMBIA).date()
+
+
+def ventas_por_dia(pedidos: list[Pedido], desde: date, hasta: date) -> list[dict]:
+    """HU-42: por cada día del periodo, ventas (Entregados) y pedidos registrados; días sin pedidos en cero."""
+    ventas, cantidad = Counter(), Counter()
+    for p in pedidos:
+        cantidad[dia_local(p)] += 1
+        if p.estado == ENTREGADO:
+            ventas[dia_local(p)] += p.total
+    dias = [desde + timedelta(days=i) for i in range((hasta - desde).days + 1)]
+    return [{"fecha": d.isoformat(), "ventas": ventas[d], "pedidos": cantidad[d]} for d in dias]
+
+
+def ventas_semana(db: Session, tienda_id: int, admin_id: int, top: int = 5) -> dict:
+    """AC-136: últimos 7 días (hoy incluido) para la gráfica del panel. AC-137: ``hay_datos`` False si no hubo pedidos."""
+    _solo_admin(db, admin_id, tienda_id)
+    desde, hasta, etiqueta = periodo(SEMANA)
+    pedidos = _pedidos(db, tienda_id, desde, hasta).all()
+    return {"etiqueta": etiqueta, "hay_datos": bool(pedidos), "por_dia": ventas_por_dia(pedidos, desde, hasta),
+            "mas_pedidos": mas_pedidos(db, pedidos, top), "ventas": sum(p.total for p in pedidos if p.estado == ENTREGADO)}
 
 
 def texto_reporte(tienda: str, etiqueta: str, r: dict | None) -> str:

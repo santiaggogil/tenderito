@@ -34,8 +34,9 @@ export function BotonPrincipal({ texto, onClick, visible = true, activo = true, 
       text: texto,
       is_visible: visible,
       is_active: activo,
-      color: activo ? tema.button_color : tema.hint_color,
-      text_color: tema.button_text_color,
+      // Verde Tenderito como acento de la acción principal (bloque 3); gris si no está activa.
+      color: activo ? "#2E9E5B" : tema.hint_color,
+      text_color: "#ffffff",
     });
     if (cargando) boton.showProgress(false);
     else boton.hideProgress();

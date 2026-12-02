@@ -12,14 +12,14 @@
 """
 import re
 
-from telegram import InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes, ConversationHandler, TypeHandler
 
 from app.bot import cliente, tienda as tienda_bot
 from app.bot.comun import permisos_en_tienda, responder, teclado, texto_error
 from app.db.session import SessionLocal
 from app.models.tienda import ADMIN, DOMICILIARIO, EMPLEADO
-from app.services import contexto_service
+from app.services import contexto_service, miniapp_service
 from app.services.contexto_service import CLIENTE, Contexto
 
 # callback_data ↔ patterns
@@ -161,6 +161,11 @@ def armar_menu(ctx: Contexto, permisos: set[str], varios_roles: bool,
     markup = teclado([*filas, *pie])
     if ctx.rol == CLIENTE and cliente.miniapp_disponible():
         markup = InlineKeyboardMarkup([[cliente.boton_miniapp()], *markup.inline_keyboard])
+    elif ctx.rol in (ADMIN, EMPLEADO) and "pedidos" in permisos and miniapp_service.disponible():
+        # HU-41 / AC-131: el panel visual, junto a 🧾 Pedidos (solo Administrador o Empleado con perm_pedidos).
+        panel = InlineKeyboardButton("📊 Panel", web_app=WebAppInfo(url=miniapp_service.url(panel=ctx.tienda_id)))
+        filas_markup = list(markup.inline_keyboard)
+        markup = InlineKeyboardMarkup([*filas_markup[:1], [panel], *filas_markup[1:]])
     return f"{ctx.etiqueta}\n{subtitulo}", markup
 
 

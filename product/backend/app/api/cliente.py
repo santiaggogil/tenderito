@@ -106,6 +106,15 @@ def get_pedido(pedido_id: int, db: Session = Depends(get_db), user: dict = Depen
     return seguimiento_service.detalle(db, user["id"], pedido_id)
 
 
+@router.post("/pedidos/{pedido_id}/cancelar")
+async def post_cancelar(pedido_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
+                        usuario=Depends(usuario_actual)):
+    """AC-085: el cliente cancela solo en Registrado (misma máquina de estados que el bot) y se avisa a la tienda."""
+    info = seguimiento_service.cancelar(db, user["id"], usuario.id, pedido_id)
+    await notificaciones_service.notificar_cambio_estado(info)  # HU-28
+    return seguimiento_service.detalle(db, user["id"], pedido_id)
+
+
 @router.post("/pedidos/{pedido_id}/volver-a-pedir")
 def post_volver_a_pedir(pedido_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
                         usuario=Depends(usuario_actual)):
