@@ -1,0 +1,34 @@
+# Blueprint de Render: un solo Web Service (plan gratuito) con el backend FastAPI + bot de Telegram
+# y la Mini App compilada, servida por FastAPI en /app. Base de datos: PostgreSQL en Neon.
+# Guía paso a paso: docs/DESPLIEGUE.md
+services:
+  - type: web
+    name: mi-tienda-express
+    runtime: python
+    plan: free
+    rootDir: product
+    buildCommand: bash render-build.sh
+    startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.7
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: ENVIRONMENT
+        value: production
+      # Secretos: Render los pide al crear el Blueprint (no se guardan en el repositorio).
+      - key: BOT_TOKEN
+        sync: false
+      - key: DATABASE_URL            # URL de Neon tal cual: postgresql://...?sslmode=require
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET # solo A-Z a-z 0-9 _ - (ver docs/DESPLIEGUE.md)
+        sync: false
+      - key: DEMO_SEED_TOKEN         # habilita POST /api/v1/demo/cargar
+        generateValue: true
+      # Opcionales: si quedan vacías se derivan de RENDER_EXTERNAL_URL (la URL .onrender.com).
+      - key: MINIAPP_URL             # https://<servicio>.onrender.com/app/
+        sync: false
+      - key: WEBHOOK_URL             # https://<servicio>.onrender.com/api/v1/telegram/webhook
+        sync: false

@@ -9,6 +9,10 @@ if "sqlite" in settings.DATABASE_URL:
     if ":memory:" in settings.DATABASE_URL:
         # Una sola conexión compartida: si no, cada hilo/sesión vería una BD vacía distinta.
         _engine_kwargs["poolclass"] = StaticPool
+else:
+    # PostgreSQL (Neon): el cómputo gratuito se suspende y cierra conexiones inactivas.
+    # pre_ping descarta conexiones muertas y recycle las renueva antes de que Neon las corte.
+    _engine_kwargs.update(pool_pre_ping=True, pool_recycle=300, pool_size=5, max_overflow=5)
 engine = create_engine(settings.DATABASE_URL, **_engine_kwargs)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

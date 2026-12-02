@@ -1,11 +1,49 @@
+# --- Entornos y dependencias
 .venv/
-.runs/
-__pycache__/
-*.pyc
-.pytest_cache/
+venv/
+env/
 node_modules/
-dist/
+.runs/
+
+# --- Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 coverage/
-*.db
+.coverage
+htmlcov/
+
+# --- Builds
+dist/
+build/
+*.egg-info/
+
+# --- Secretos: ningún .env real ni llaves (sí se versiona .env.example)
 .env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+*secret*.json
+*credentials*.json
+service-account*.json
+
+# --- Bases de datos locales
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# --- Herramientas locales
 graphify-out/
+.claude/settings.local.json
+*.log
+.DS_Store
+Thumbs.db

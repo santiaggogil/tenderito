@@ -19,6 +19,8 @@ def _bot():
 
 
 async def obtener_foto(file_id: str) -> tuple[bytes, str]:
+    if file_id.startswith("demo:"):  # datos de demostración: no hay foto en Telegram (la Mini App pone un ícono)
+        raise error(404, "FOTO_NO_DISPONIBLE", "Producto de demostración sin foto")
     if file_id in _cache:
         _cache.move_to_end(file_id)
         return _cache[file_id]
