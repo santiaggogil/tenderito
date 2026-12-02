@@ -60,7 +60,7 @@ def buscar_tiendas(db: Session, q: str | None) -> list[dict]:
     for t in tiendas[:MAX_TIENDAS]:
         resultado.append({
             "id": t.id, "nombre": t.nombre, "direccion": t.direccion, "categoria": t.categoria,
-            **_estado(estado_atencion(db, t.id)),
+            **_estado(atencion := estado_atencion(db, t.id)), "proximo_horario": atencion.proximo_horario,  # AC-123
         })
     return resultado
 

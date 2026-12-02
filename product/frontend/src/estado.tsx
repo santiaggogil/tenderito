@@ -1,17 +1,19 @@
 // Estado de la Mini App: pila de pantallas, tienda elegida, carrito y formulario de checkout.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, ApiError, type Carrito, type Checkout, type PedidoRegistrado, type TiendaInfo } from "./api";
-import { tiendaDelEnlace } from "./logica";
+import { api, ApiError, type Carrito, type Checkout, type Omitido, type PedidoRegistrado, type TiendaInfo } from "./api";
+import { pedidoDelEnlace, tiendaDelEnlace } from "./logica";
 import { parametroInicio } from "./telegram";
 
 export type Pantalla =
   | { tipo: "tiendas" }
   | { tipo: "catalogo" }
   | { tipo: "detalle"; productoId: number }
-  | { tipo: "carrito" }
+  | { tipo: "carrito"; aviso?: string; omitidos?: Omitido[] }
   | { tipo: "checkout" }
   | { tipo: "resumen" }
-  | { tipo: "confirmado"; pedido: PedidoRegistrado };
+  | { tipo: "confirmado"; pedido: PedidoRegistrado }
+  | { tipo: "misPedidos" }
+  | { tipo: "pedido"; pedidoId: number };
 
 interface Estado {
   pantalla: Pantalla;
@@ -37,7 +39,11 @@ interface Estado {
 const Contexto = createContext<Estado | null>(null);
 
 export function ProveedorEstado({ children }: { children: React.ReactNode }) {
-  const [pila, setPila] = useState<Pantalla[]>([{ tipo: "tiendas" }]);
+  // HU-37: "Ver seguimiento" (bot) abre la Mini App con ?pedido=<id> directo en el detalle.
+  const [pila, setPila] = useState<Pantalla[]>(() => {
+    const pedido = pedidoDelEnlace(window.location.search, parametroInicio());
+    return pedido ? [{ tipo: "tiendas" }, { tipo: "misPedidos" }, { tipo: "pedido", pedidoId: pedido }] : [{ tipo: "tiendas" }];
+  });
   const [tienda, setTienda] = useState<TiendaInfo | null>(null);
   const [carrito, setCarrito] = useState<Carrito | null>(null);
   const [checkout, setCheckout] = useState<Checkout | null>(null);

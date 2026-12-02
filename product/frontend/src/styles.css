@@ -1,4 +1,5 @@
-/* Colores: variables del tema de Telegram (themeParams), con valores de respaldo para el navegador. */
+/* Colores: variables del tema de Telegram (themeParams) con respaldo para el navegador.
+   Acento de marca: verde Tenderito (#2E9E5B) para progreso, estados, contadores y acciones principales. */
 :root {
   --bg: var(--tg-theme-bg-color, #ffffff);
   --texto: var(--tg-theme-text-color, #1c1c1e);
@@ -6,16 +7,25 @@
   --enlace: var(--tg-theme-link-color, #2481cc);
   --boton: var(--tg-theme-button-color, #2481cc);
   --boton-texto: var(--tg-theme-button-text-color, #ffffff);
-  --bg2: var(--tg-theme-secondary-bg-color, #f2f2f7);
+  --bg2: var(--tg-theme-secondary-bg-color, #f2f3f5);
   --seccion: var(--tg-theme-section-bg-color, var(--bg));
   --peligro: var(--tg-theme-destructive-text-color, #e53935);
-  --acento: var(--tg-theme-accent-text-color, var(--boton));
-  --separador: var(--tg-theme-section-separator-color, rgba(127, 127, 127, 0.2));
-  --ok: #2e9e4f;
+  --separador: var(--tg-theme-section-separator-color, rgba(127, 127, 127, 0.18));
+  --tenderito: #2e9e5b;
+  --tenderito-oscuro: #23804a;
+  --tenderito-suave: rgba(46, 158, 91, 0.13);
+  --acento: var(--tenderito);
+  --ok: var(--tenderito);
   --aviso: #d48806;
-  --radio: 12px;
+  --aviso-suave: rgba(212, 136, 6, 0.13);
+  --peligro-suave: rgba(229, 57, 53, 0.12);
+  --radio: 16px;
+  --radio-chico: 12px;
+  --sombra: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.05);
+  --rapido: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light dark;
 }
+:root[data-esquema="dark"] { --sombra: 0 1px 2px rgba(0, 0, 0, 0.3); }
 
 * { box-sizing: border-box; }
 
@@ -27,25 +37,30 @@ html, body {
   font-size: 15px;
   line-height: 1.4;
   -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
 }
 
-button { font: inherit; color: inherit; cursor: pointer; }
+button { font: inherit; color: inherit; cursor: pointer; transition: transform var(--rapido), background var(--rapido), opacity var(--rapido); }
+button:active:not(:disabled) { transform: scale(0.97); }
 button:disabled { cursor: default; opacity: 0.55; }
 input, select, textarea {
   font: inherit;
   color: var(--texto);
   background: var(--bg);
   border: 1px solid var(--separador);
-  border-radius: 10px;
-  padding: 11px 12px;
+  border-radius: var(--radio-chico);
+  padding: 12px 13px;
   width: 100%;
   outline: none;
+  transition: border-color var(--rapido), box-shadow var(--rapido);
 }
-input:focus, select:focus, textarea:focus { border-color: var(--boton); }
+input:focus, select:focus, textarea:focus { border-color: var(--tenderito); box-shadow: 0 0 0 3px var(--tenderito-suave); }
 
-h1 { font-size: 21px; margin: 0; }
-.subtitulo { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pista); margin: 0 0 8px; font-weight: 600; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+.subtitulo { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--pista); margin: 0 0 10px; font-weight: 700; }
 .pista { color: var(--pista); font-size: 13px; }
+.centrado { text-align: center; }
+.bloque { display: block; margin-top: 4px; }
 .estado-ok { color: var(--ok); }
 .estado-cerrado { color: var(--peligro); }
 .texto-error { color: var(--peligro); font-size: 13px; }
@@ -54,50 +69,115 @@ h1 { font-size: 21px; margin: 0; }
 .linea-descuento { display: block; }
 .promos ul { margin: 4px 0 0; padding-left: 4px; list-style: none; }
 
-.pantalla { padding: 12px 14px calc(88px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
-.encabezado { padding: 6px 2px 12px; display: flex; flex-direction: column; gap: 4px; }
+.pantalla { padding: 10px 14px calc(92px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+.transicion { animation: entrar 220ms ease-out both; }
+@keyframes entrar { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-.seccion { background: var(--seccion); border-radius: var(--radio); padding: 14px; margin-bottom: 12px; }
+.encabezado { padding: 6px 2px 12px; display: flex; flex-direction: column; gap: 6px; }
+.encabezado-fila { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 12px; }
+
+/* ---------- barra superior: marca, Mis pedidos y carrito con contador (AC-122) ---------- */
+.barra-superior {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between;
+  max-width: 640px; margin: 0 auto; padding: 8px 14px;
+  background: var(--bg2);
+  background: color-mix(in srgb, var(--bg2) 88%, transparent);
+  backdrop-filter: saturate(1.6) blur(12px); -webkit-backdrop-filter: saturate(1.6) blur(12px);
+}
+.marca { font-weight: 800; color: var(--tenderito); letter-spacing: -0.01em; display: inline-flex; align-items: center; gap: 6px; }
+.marca-hoja { font-size: 16px; }
+.barra-acciones { display: flex; gap: 8px; }
+.icono-boton {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--seccion);
+  border-radius: 999px; padding: 7px 12px; box-shadow: var(--sombra); font-size: 14px; position: relative;
+}
+.icono-texto { font-weight: 600; font-size: 13px; }
+.boton-carrito { padding-right: 10px; }
+.contador {
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 800; background: var(--bg2); color: var(--pista);
+}
+.contador-lleno { background: var(--tenderito); color: #fff; animation: pop 260ms ease-out; }
+@keyframes pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.girando { display: inline-block; animation: girar 0.8s linear infinite; }
+
+/* ---------- tarjetas y listas ---------- */
+.seccion { background: var(--seccion); border-radius: var(--radio); padding: 14px; margin-bottom: 12px; box-shadow: var(--sombra); }
+.seccion-estado { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.actualizado { margin-left: auto; }
 
 .buscador { margin-bottom: 12px; }
-.buscador input { background: var(--seccion); border-color: transparent; }
+.buscador input { background: var(--seccion); border-color: transparent; box-shadow: var(--sombra); padding-left: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238e8e93' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: 13px center; }
 
-.lista { list-style: none; margin: 0 0 12px; padding: 0; background: var(--seccion); border-radius: var(--radio); overflow: hidden; }
+.lista { list-style: none; margin: 0 0 12px; padding: 0; background: var(--seccion); border-radius: var(--radio); overflow: hidden; box-shadow: var(--sombra); }
 .lista > li + li { border-top: 1px solid var(--separador); }
 .fila { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px; background: none; border: 0; text-align: left; }
-.fila-principal { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.chevron { color: var(--pista); font-size: 22px; }
+.fila:active:not(:disabled) { transform: none; background: var(--bg2); }
+.fila-principal { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.chevron { color: var(--pista); font-size: 22px; display: inline-flex; }
 .seccion .fila { padding: 4px 0; }
 
 .etiqueta { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg2); color: var(--pista); white-space: nowrap; }
 .etiqueta-ok { color: var(--ok); }
-.etiqueta-agotado { color: var(--peligro); }
-.etiqueta-promo { color: var(--acento); align-self: flex-start; }
+.etiqueta-agotado { color: var(--peligro); background: var(--peligro-suave); }
+.etiqueta-promo { color: var(--tenderito); background: var(--tenderito-suave); align-self: flex-start; font-weight: 600; }
 
+/* ---------- estado de la tienda (AC-123) ---------- */
+.estado-tienda { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+.estado-insignia { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+.estado-luz { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.estado-detalle { color: var(--pista); }
+.estado-abierta .estado-insignia { color: var(--tenderito); background: var(--tenderito-suave); }
+.estado-abierta .estado-luz { box-shadow: 0 0 0 0 var(--tenderito); animation: latido 2s infinite; }
+.estado-cerrada .estado-insignia { color: var(--peligro); background: var(--peligro-suave); }
+.estado-temporal .estado-insignia { color: var(--aviso); background: var(--aviso-suave); }
+.estado-compacto .estado-insignia { padding: 1px 8px; font-size: 11px; }
+@keyframes latido { 0% { box-shadow: 0 0 0 0 rgba(46, 158, 91, 0.5); } 70% { box-shadow: 0 0 0 6px rgba(46, 158, 91, 0); } 100% { box-shadow: 0 0 0 0 rgba(46, 158, 91, 0); } }
+
+/* ---------- progreso Carrito → Datos → Resumen (AC-121) ---------- */
+.pasos { list-style: none; display: flex; margin: 2px 0 8px; padding: 0; counter-reset: paso; }
+.paso { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative; color: var(--pista); font-size: 12px; font-weight: 600; }
+.paso + .paso::before {
+  content: ""; position: absolute; top: 13px; right: 50%; width: 100%; height: 3px; border-radius: 3px;
+  background: var(--separador); z-index: 0; transition: background 300ms;
+}
+.paso-hecho + .paso::before, .paso-hecho + .paso-hecho::before { background: var(--tenderito); }
+.paso-punto {
+  width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 1;
+  background: var(--seccion); border: 2px solid var(--separador); font-size: 13px; transition: all 300ms;
+}
+.paso-hecho .paso-punto { background: var(--tenderito); border-color: var(--tenderito); color: #fff; }
+.paso-actual { color: var(--texto); }
+.paso-actual .paso-punto { border-color: var(--tenderito); color: var(--tenderito); box-shadow: 0 0 0 4px var(--tenderito-suave); }
+
+/* ---------- catálogo ---------- */
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin: 0 -14px 4px; padding-left: 14px; padding-right: 14px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
-.chip { border: 0; background: var(--seccion); padding: 7px 14px; border-radius: 999px; white-space: nowrap; }
-.chip-activo { background: var(--boton); color: var(--boton-texto); }
+.chip { border: 0; background: var(--seccion); padding: 8px 15px; border-radius: 999px; white-space: nowrap; box-shadow: var(--sombra); font-weight: 500; }
+.chip-activo { background: var(--tenderito); color: #fff; }
 
 .grilla { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.tarjeta { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; padding: 10px; background: var(--seccion); border: 0; border-radius: var(--radio); text-align: left; }
+.tarjeta { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; padding: 10px; background: var(--seccion); border: 0; border-radius: var(--radio); text-align: left; box-shadow: var(--sombra); }
 .tarjeta-agotada .foto { filter: grayscale(1); opacity: 0.6; }
 .tarjeta-nombre { font-weight: 600; }
 .tarjeta-pie { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: auto; }
-.precio { font-weight: 600; }
+.precio { font-weight: 700; }
 
-.foto { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--bg2); display: block; }
+.foto { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radio-chico); background: var(--bg2); display: block; }
 .foto-vacia { display: flex; align-items: center; justify-content: center; font-size: 28px; color: var(--pista); }
 .foto-grande { aspect-ratio: 4 / 3; border-radius: var(--radio); margin-bottom: 12px; }
 
-.detalle { background: var(--seccion); border-radius: var(--radio); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.detalle { background: var(--seccion); border-radius: var(--radio); padding: 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--sombra); }
 .detalle-precio { font-size: 20px; margin: 4px 0; }
 .detalle-descripcion { margin: 6px 0; white-space: pre-line; }
 .detalle-cantidad { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
 
-.cantidad { display: inline-flex; align-items: center; border-radius: 10px; background: var(--bg2); overflow: hidden; }
-.cantidad button { border: 0; background: none; width: 38px; height: 36px; font-size: 20px; color: var(--boton); }
-.cantidad span { min-width: 28px; text-align: center; font-weight: 600; }
+.cantidad { display: inline-flex; align-items: center; border-radius: var(--radio-chico); background: var(--bg2); overflow: hidden; }
+.cantidad button { border: 0; background: none; width: 38px; height: 36px; font-size: 20px; color: var(--tenderito); }
+.cantidad span { min-width: 28px; text-align: center; font-weight: 700; }
 
 .item-carrito { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; padding: 12px 14px; align-items: start; }
 .item-carrito .foto { width: 64px; }
@@ -105,10 +185,10 @@ h1 { font-size: 21px; margin: 0; }
 .item-acciones { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .item-subtotal { white-space: nowrap; }
 
-.totales { display: flex; flex-direction: column; gap: 6px; background: var(--seccion); border-radius: var(--radio); padding: 14px; margin-bottom: 12px; }
-.seccion .totales { padding: 10px 0 0; margin: 10px 0 0; border-top: 1px solid var(--separador); border-radius: 0; }
+.totales { display: flex; flex-direction: column; gap: 6px; background: var(--seccion); border-radius: var(--radio); padding: 14px; margin-bottom: 12px; box-shadow: var(--sombra); }
+.seccion .totales { padding: 10px 0 0; margin: 10px 0 0; border-top: 1px solid var(--separador); border-radius: 0; box-shadow: none; }
 .totales > div { display: flex; justify-content: space-between; }
-.totales .total { font-weight: 700; font-size: 17px; }
+.totales .total { font-weight: 800; font-size: 17px; }
 
 .lineas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .lineas li { display: flex; justify-content: space-between; gap: 10px; }
@@ -117,42 +197,87 @@ h1 { font-size: 21px; margin: 0; }
 .datos-pedido > div { display: flex; justify-content: space-between; gap: 12px; text-align: right; }
 
 .opciones { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
-.opcion { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--separador); background: none; }
-.opcion-activa { border-color: var(--boton); }
-.opcion-marca { color: var(--boton); font-size: 18px; }
+.opcion { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px; border-radius: var(--radio-chico); border: 1.5px solid var(--separador); background: none; }
+.opcion-activa { border-color: var(--tenderito); background: var(--tenderito-suave); }
+.opcion-marca { color: var(--tenderito); font-size: 18px; }
 
 .campo { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
 .campo > span:first-child { font-size: 13px; color: var(--pista); }
 
 .check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 4px; }
-.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--boton); }
+.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--tenderito); }
 
-.mensaje { border-radius: var(--radio); padding: 12px 14px; margin-bottom: 12px; background: var(--seccion); border-left: 4px solid var(--boton); }
+/* ---------- mensajes y estados vacíos (AC-124) ---------- */
+.mensaje { border-radius: var(--radio-chico); padding: 12px 14px; margin-bottom: 12px; background: var(--seccion); border-left: 4px solid var(--boton); box-shadow: var(--sombra); animation: entrar 200ms ease-out; }
 .mensaje ul { margin: 6px 0 0; padding-left: 18px; }
 .mensaje-error { border-left-color: var(--peligro); }
 .mensaje-aviso { border-left-color: var(--aviso); }
-.mensaje-ok { border-left-color: var(--ok); }
+.mensaje-ok { border-left-color: var(--tenderito); }
 
-.vacio { text-align: center; padding: 28px 16px; background: var(--seccion); border-radius: var(--radio); display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.vacio-titulo { font-weight: 600; margin: 0; }
-.vacio .pista { margin: 0; }
+.vacio { text-align: center; padding: 30px 18px; background: var(--seccion); border-radius: var(--radio); display: flex; flex-direction: column; gap: 8px; align-items: center; box-shadow: var(--sombra); }
+.vacio-icono { font-size: 30px; width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--tenderito-suave); margin-bottom: 4px; }
+.vacio-titulo { font-weight: 700; margin: 0; font-size: 16px; }
+.vacio .pista { margin: 0 0 6px; max-width: 300px; }
+.vacio .boton { width: auto; padding-left: 22px; padding-right: 22px; }
 
 .cargando { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--pista); padding: 24px; }
-.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--separador); border-top-color: var(--boton); animation: girar 0.8s linear infinite; }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--separador); border-top-color: var(--tenderito); animation: girar 0.8s linear infinite; display: inline-block; }
 @keyframes girar { to { transform: rotate(360deg); } }
 
-.boton, .boton-secundario { border: 0; border-radius: 10px; padding: 12px 16px; font-weight: 600; }
-.boton { background: var(--boton); color: var(--boton-texto); width: 100%; }
-.boton-secundario { background: var(--bg2); color: var(--boton); }
+.boton, .boton-secundario { border: 0; border-radius: var(--radio-chico); padding: 13px 16px; font-weight: 700; }
+.boton { background: var(--tenderito); color: #fff; width: 100%; box-shadow: 0 4px 14px rgba(46, 158, 91, 0.28); }
+.boton:active:not(:disabled) { background: var(--tenderito-oscuro); }
+.boton-secundario { background: var(--tenderito-suave); color: var(--tenderito); }
 .enlace { background: none; border: 0; color: var(--enlace); padding: 0; align-self: flex-start; }
 .enlace-peligro { background: none; border: 0; color: var(--peligro); padding: 0; font-size: 13px; }
 
 .boton-principal-respaldo { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--bg2); }
+.boton-principal-respaldo .boton { max-width: 640px; margin: 0 auto; display: block; }
 .atras-respaldo { background: none; border: 0; color: var(--enlace); padding: 10px 14px 0; }
 
-.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(0, 0, 0, 0.8); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 14px; z-index: 10; max-width: 90vw; text-align: center; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(20, 20, 20, 0.88); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 14px; z-index: 10; max-width: 90vw; text-align: center; animation: entrar 200ms ease-out; }
 
 .confirmado { text-align: center; display: flex; flex-direction: column; gap: 12px; }
 .confirmado .totales { text-align: left; }
-.confirmado-icono { font-size: 48px; margin-top: 16px; }
+.confirmado-icono { font-size: 52px; margin-top: 16px; animation: pop 500ms ease-out; }
 .autorizacion .pista { display: block; }
+
+/* ---------- Mis pedidos (AC-125) ---------- */
+.tarjetas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tarjeta-pedido {
+  width: 100%; text-align: left; border: 0; background: var(--seccion); border-radius: var(--radio); padding: 14px;
+  display: flex; flex-direction: column; gap: 6px; box-shadow: var(--sombra);
+}
+.tarjeta-pedido-cabeza, .tarjeta-pedido-pie { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.chip-estado { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.chip-curso { color: var(--enlace); background: var(--bg2); background: color-mix(in srgb, var(--enlace) 13%, transparent); }
+.chip-ok { color: var(--tenderito); background: var(--tenderito-suave); }
+.chip-fallido { color: var(--peligro); background: var(--peligro-suave); }
+
+/* ---------- línea de tiempo del pedido (AC-126, AC-127) ---------- */
+.linea-tiempo { list-style: none; margin: 0; padding: 0; }
+.lt-paso { display: grid; grid-template-columns: 34px 1fr; gap: 12px; position: relative; padding-bottom: 16px; animation: entrar 260ms ease-out both; }
+.lt-paso:last-child { padding-bottom: 0; }
+.lt-paso:not(:last-child)::after {
+  content: ""; position: absolute; left: 16px; top: 34px; bottom: 0; width: 2px; background: var(--tenderito);
+}
+.lt-paso.lt-actual:not(:last-child)::after, .lt-paso.lt-pendiente::after { background: var(--separador); }
+.lt-punto {
+  width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px;
+  background: var(--tenderito-suave); border: 2px solid var(--tenderito);
+}
+.lt-actual .lt-punto { background: var(--tenderito); box-shadow: 0 0 0 0 rgba(46, 158, 91, 0.5); animation: latido 2s infinite; }
+.lt-pendiente .lt-punto { background: var(--bg2); border: 2px dashed var(--separador); }
+.lt-fallido .lt-punto { background: var(--peligro-suave); border-color: var(--peligro); }
+.lt-contenido { display: flex; flex-direction: column; gap: 1px; padding-top: 6px; }
+.lt-nombre { font-size: 15px; }
+.lt-descripcion { font-size: 13px; }
+.lt-fecha { font-size: 12px; color: var(--pista); }
+.lt-motivo { font-size: 13px; color: var(--peligro); background: var(--peligro-suave); padding: 6px 10px; border-radius: 10px; margin-top: 4px; }
+.lt-pendiente .lt-nombre, .lt-pendiente .lt-descripcion { color: var(--pista); }
+.lt-actual .lt-nombre { color: var(--tenderito); }
+.lt-fallido .lt-nombre { color: var(--peligro); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

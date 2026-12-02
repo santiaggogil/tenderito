@@ -42,6 +42,21 @@ async def enviar_foto(chat_id, file_id: str, texto: str, bot=None) -> bool:
         return False
 
 
+def boton_seguimiento(pedido_id: int):
+    """HU-37: botón "Ver seguimiento" que abre la Mini App en el detalle del pedido (solo con https)."""
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+    from app.services import miniapp_service
+    if not miniapp_service.disponible():
+        return None
+    return InlineKeyboardMarkup([[InlineKeyboardButton(
+        "📍 Ver seguimiento", web_app=WebAppInfo(url=miniapp_service.url(pedido=pedido_id)))]])
+
+
+def _con_boton(pedido_id: int) -> dict:
+    markup = boton_seguimiento(pedido_id)
+    return {"reply_markup": markup} if markup else {}
+
+
 def para(rol: str, tienda: str | None, texto: str) -> str:
     """HU-33: los avisos indican a qué rol y tienda van dirigidos (primera línea)."""
     from app.services.contexto_service import encabezado_aviso
@@ -80,7 +95,7 @@ def texto_tienda(p: dict) -> str:
 
 async def notificar_pedido_registrado(p: dict) -> None:
     """AC-083: avisa al cliente y a la tienda (administrador y empleados con permiso de pedidos)."""
-    await enviar(p["cliente"]["telegram_id"], para("cliente", p["tienda"], texto_cliente(p)))
+    await enviar(p["cliente"]["telegram_id"], para("cliente", p["tienda"], texto_cliente(p)), **_con_boton(p["pedido_id"]))
     for chat_id in p["destinatarios_tienda"]:
         await enviar(chat_id, para("equipo", p["tienda"], texto_tienda(p)))
 
@@ -128,7 +143,8 @@ async def notificar_cambio_estado(info: dict, bot=None) -> None:
         for chat_id in info["destinatarios_tienda"]:
             await enviar(chat_id, para("equipo", info.get("tienda"), texto), bot=bot)
         return
-    await enviar(info["cliente_telegram_id"], para("cliente", info.get("tienda"), texto_cambio_cliente(info)), bot=bot)
+    await enviar(info["cliente_telegram_id"], para("cliente", info.get("tienda"), texto_cambio_cliente(info)), bot=bot,
+                 **_con_boton(info["pedido_id"]))
     if info["actor"] == "DOMICILIARIO":
         from app.services.pedido_service import NOMBRE_ESTADO
         texto = f"🛵 {info['domiciliario']} marcó el pedido #{info['pedido_id']} como {NOMBRE_ESTADO[info['estado']]}."

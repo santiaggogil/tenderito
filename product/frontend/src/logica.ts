@@ -1,5 +1,62 @@
 // Lógica pura de la Mini App (probada con vitest).
-import type { Checkout, Tienda, TiendaInfo } from "./api";
+import type { Checkout, EstadoPedido, Omitido, Tienda, TiendaInfo } from "./api";
+
+/** HU-37: pedido pedido por el botón "Ver seguimiento" (``?pedido=<id>`` o inicio ``pedido_<id>``). */
+export function pedidoDelEnlace(search: string, startParam?: string | null): number | null {
+  const porUrl = new URLSearchParams(search).get("pedido");
+  const porInicio = /^pedido_(\d{1,9})$/i.exec((startParam ?? "").trim())?.[1] ?? null;
+  const valor = (porUrl ?? porInicio ?? "").trim();
+  if (!/^\d{1,9}$/.test(valor)) return null;
+  const id = Number(valor);
+  return id > 0 ? id : null;
+}
+
+export type TonoTienda = "abierta" | "cerrada" | "temporal";
+
+/** AC-123: Abierta, Cerrada (con próximo horario) o Cerrada temporalmente (con motivo). */
+export function estadoTienda(
+  t: Pick<Tienda, "abierta" | "mensaje_horario" | "cerrada_temporalmente" | "motivo_cierre" | "reapertura" | "proximo_horario">,
+): { tono: TonoTienda; etiqueta: string; detalle: string } {
+  if (t.cerrada_temporalmente) {
+    const partes = [t.motivo_cierre || "Cierre temporal"];
+    partes.push(t.reapertura ? `vuelve el ${t.reapertura}` : "reabre pronto");
+    return { tono: "temporal", etiqueta: "Cerrada temporalmente", detalle: partes.join(" · ") };
+  }
+  if (t.abierta) return { tono: "abierta", etiqueta: "Abierta", detalle: t.mensaje_horario };
+  return {
+    tono: "cerrada",
+    etiqueta: "Cerrada",
+    detalle: t.proximo_horario ? `Abre ${t.proximo_horario}` : t.mensaje_horario,
+  };
+}
+
+/** AC-121: paso del checkout (Carrito → Datos → Resumen). */
+export const PASOS_COMPRA = ["Carrito", "Datos", "Resumen"] as const;
+
+/** Icono por estado del pedido (consistente en lista, detalle y línea de tiempo). */
+export const ICONO_ESTADO: Record<EstadoPedido, string> = {
+  REGISTRADO: "🧾", CONFIRMADO: "👍", EN_PREPARACION: "🧺", LISTO: "📦",
+  DESPACHADO: "🛵", ENTREGADO: "✅", CANCELADO: "✖️", RECHAZADO: "⛔",
+};
+
+export type TonoPedido = "curso" | "ok" | "fallido";
+
+export function tonoPedido(estado: EstadoPedido): TonoPedido {
+  if (estado === "ENTREGADO") return "ok";
+  if (estado === "CANCELADO" || estado === "RECHAZADO") return "fallido";
+  return "curso";
+}
+
+/** AC-130: "Leche (Agotado), Queso (Ya no está en el catálogo)". */
+export function textoOmitidos(omitidos: Omitido[]): string | null {
+  if (omitidos.length === 0) return null;
+  return omitidos.map((o) => `${o.nombre} (${o.motivo})`).join(", ");
+}
+
+/** AC-122: "9+" cuando hay muchos productos. */
+export function textoContador(cantidad: number): string {
+  return cantidad > 9 ? "9+" : String(Math.max(0, cantidad));
+}
 
 /**
  * HU-38 / AC-116: tienda pedida por el enlace del QR. El bot abre la Mini App con ``?tienda=<id>``;

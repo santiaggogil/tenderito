@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.schemas.pedido import CantidadIn, CheckoutIn, ClienteIn, ItemCarritoIn
-from app.services import carrito_service, exploracion_service, fotos_service, notificaciones_service, pedido_service
+from app.services import (
+    carrito_service, exploracion_service, fotos_service, notificaciones_service, pedido_service, seguimiento_service,
+)
 from app.services.cliente_service import datos_cliente, guardar_datos, obtener_o_crear_usuario
 
 router = APIRouter(tags=["cliente"])
@@ -89,6 +91,25 @@ async def post_pedido(tienda_id: int, data: CheckoutIn, db: Session = Depends(ge
     registrado = pedido_service.registrar_pedido(db, tienda_id, usuario, data)
     await notificaciones_service.notificar_pedido_registrado(registrado)  # DD-08: un fallo no revierte
     return {k: v for k, v in registrado.items() if k not in ("destinatarios_tienda", "cliente")}
+
+
+# ------------------------------------------------------------------ seguimiento y volver a pedir (HU-37, HU-39)
+# Solo pedidos del cliente autenticado por initData: un pedido ajeno responde 404.
+
+@router.get("/pedidos")
+def get_mis_pedidos(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return seguimiento_service.mis_pedidos(db, user["id"])
+
+
+@router.get("/pedidos/{pedido_id}")
+def get_pedido(pedido_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    return seguimiento_service.detalle(db, user["id"], pedido_id)
+
+
+@router.post("/pedidos/{pedido_id}/volver-a-pedir")
+def post_volver_a_pedir(pedido_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
+                        usuario=Depends(usuario_actual)):
+    return seguimiento_service.volver_a_pedir(db, user["id"], usuario.id, pedido_id)
 
 
 # ------------------------------------------------------------------ datos del cliente (D-13)

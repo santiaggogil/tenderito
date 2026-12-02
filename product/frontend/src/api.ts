@@ -13,6 +13,8 @@ export interface Tienda {
   cerrada_temporalmente?: boolean;
   motivo_cierre?: string | null;
   reapertura?: string | null;
+  /** AC-123: "hoy de 08:00 a 18:00" cuando está cerrada por horario. */
+  proximo_horario?: string | null;
 }
 
 export interface Zona {
@@ -173,6 +175,68 @@ export interface PedidoRegistrado {
   costo_domicilio: number;
   total: number;
   requiere_comprobante: boolean;
+}
+
+// ------------------------------------------------------------------ seguimiento (HU-37) y volver a pedir (HU-39)
+
+export type EstadoPedido =
+  | "REGISTRADO" | "CONFIRMADO" | "EN_PREPARACION" | "LISTO" | "DESPACHADO" | "ENTREGADO" | "CANCELADO" | "RECHAZADO";
+
+export interface PedidoResumen {
+  id: number;
+  tienda_id: number;
+  tienda: string;
+  estado: EstadoPedido;
+  estado_nombre: string;
+  descripcion: string;
+  modalidad: Modalidad;
+  total: number;
+  creado_en: string;
+  cantidad_items: number;
+}
+
+export interface PasoLinea {
+  estado: EstadoPedido;
+  nombre: string;
+  descripcion: string;
+  fecha: string | null;
+  motivo: string | null;
+  situacion: "hecho" | "actual" | "pendiente" | "fallido";
+}
+
+export interface PedidoDetalle {
+  id: number;
+  tienda_id: number;
+  tienda: string;
+  estado: EstadoPedido;
+  estado_nombre: string;
+  modalidad: Modalidad;
+  modalidad_nombre: string;
+  medio_pago: string;
+  direccion: string | null;
+  subtotal: number;
+  descuento: number;
+  costo_domicilio: number;
+  total: number;
+  creado_en: string;
+  motivo: string | null;
+  items: { producto_id: number; nombre: string; unidad: string; cantidad: number; precio_unitario: number; subtotal: number }[];
+  linea_tiempo: PasoLinea[];
+  puede_cancelar: boolean;
+  puede_volver_a_pedir: boolean;
+}
+
+export interface Omitido {
+  nombre: string;
+  motivo: string;
+}
+
+export interface VolverAPedir {
+  tienda_id: number;
+  agregados: { producto_id: number; nombre: string; cantidad: number; pedida: number; precio_unitario: number }[];
+  omitidos: Omitido[];
+  mensaje: string;
+  carrito: Carrito;
 }
 
 /**
@@ -338,6 +402,9 @@ export const api = {
   quitar: (tiendaId: number, productoId: number) =>
     pedir<Carrito>(`/tiendas/${tiendaId}/carrito/items/${productoId}`, { method: "DELETE" }),
   cliente: () => pedir<DatosCliente>("/cliente"),
+  misPedidos: () => pedir<PedidoResumen[]>("/pedidos"),
+  pedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}`),
+  volverAPedir: (id: number) => pedir<VolverAPedir>(`/pedidos/${id}/volver-a-pedir`, { method: "POST" }),
   previsualizar: async (tiendaId: number, checkout: Checkout) =>
     validarPrevisualizacion(
       await pedir<unknown>(`/tiendas/${tiendaId}/pedidos/previsualizar`, { method: "POST", ...json(cuerpoCheckout(checkout)) }),

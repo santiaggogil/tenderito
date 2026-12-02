@@ -7,12 +7,12 @@ import { pesos } from "../logica";
 import { enTelegram, webApp } from "../telegram";
 
 export function Confirmado({ pedido }: { pedido: PedidoRegistrado }) {
-  const { reiniciarEn } = useApp();
+  const { reiniciarEn, ir } = useApp();
   const fecha = new Date(pedido.creado_en).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
 
   return (
     <div className="pantalla confirmado">
-      <div className="confirmado-icono" aria-hidden>✅</div>
+      <div className="confirmado-icono" aria-hidden>🎉</div>
       <h1>¡Pedido #{pedido.pedido_id} registrado!</h1>
       <p className="pista">{pedido.tienda} · {fecha}</p>
       <div className="totales">
@@ -26,8 +26,11 @@ export function Confirmado({ pedido }: { pedido: PedidoRegistrado }) {
           📷 Ahora envía la <strong>foto del comprobante</strong> de la transferencia en el chat del bot. La tienda lo validará antes de confirmar tu pedido.
         </Mensaje>
       ) : (
-        <Mensaje tipo="info">La tienda revisará tu pedido. Te avisaremos por el chat del bot cada cambio de estado.</Mensaje>
+        <Mensaje tipo="info">La tienda revisará tu pedido. Te avisamos por el chat cada cambio y puedes seguirlo aquí.</Mensaje>
       )}
+      <button className="boton" onClick={() => { reiniciarEn({ tipo: "misPedidos" }); ir({ tipo: "pedido", pedidoId: pedido.pedido_id }); }}>
+        📍 Ver seguimiento
+      </button>
       <button className="boton-secundario" onClick={() => reiniciarEn({ tipo: "catalogo" })}>Seguir comprando</button>
       <BotonPrincipal
         texto={pedido.requiere_comprobante ? "Ir al chat para enviar el comprobante" : "Cerrar"}

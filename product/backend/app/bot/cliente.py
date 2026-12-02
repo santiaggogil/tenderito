@@ -11,22 +11,18 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppI
 from telegram.ext import CommandHandler, ContextTypes, MessageHandler, filters
 
 from app.bot.comun import texto_error
-from app.core.config import settings
 from app.db.session import SessionLocal
-from app.services import notificaciones_service, pedido_service
+from app.services import miniapp_service, notificaciones_service, pedido_service
 
 
 def miniapp_disponible() -> bool:
     """Telegram solo abre Mini Apps servidas por https."""
-    return (settings.MINIAPP_URL or "").startswith("https://")
+    return miniapp_service.disponible()
 
 
 def url_miniapp(tienda_id: int | None = None) -> str:
     """HU-38 / AC-116: con ``?tienda=<id>`` la Mini App abre directo el catálogo de esa tienda."""
-    base = settings.MINIAPP_URL
-    if tienda_id is None:
-        return base
-    return f"{base}{'&' if '?' in base else '?'}tienda={int(tienda_id)}"
+    return miniapp_service.url(tienda=tienda_id)
 
 
 def boton_miniapp(texto: str = "🛒 Explorar tiendas", tienda_id: int | None = None) -> InlineKeyboardButton:

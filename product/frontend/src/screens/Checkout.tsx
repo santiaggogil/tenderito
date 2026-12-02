@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Checkout as DatosCheckout, type MedioPago, type Modalidad } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cargando, Mensaje } from "../components/Comunes";
+import { PasosCompra } from "../components/Guia";
 import { useApp } from "../estado";
 import { faltanteMinimo, modalidadInicial, pesos, validarCheckout } from "../logica";
 
@@ -52,6 +53,7 @@ export function Checkout() {
 
   return (
     <div className="pantalla">
+      <PasosCompra actual={1} />
       <header className="encabezado">
         <h1>Datos del pedido</h1>
         <p className="pista">{tienda.nombre}</p>

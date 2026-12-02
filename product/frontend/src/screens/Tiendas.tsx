@@ -1,9 +1,9 @@
 // RF-014: buscar y seleccionar una tienda (AC-033, AC-034, AC-074).
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Tienda, type TiendaInfo } from "../api";
-import { Cargando, Mensaje, Vacio } from "../components/Comunes";
+import { Cargando, Mensaje } from "../components/Comunes";
+import { EstadoTienda, EstadoVacio } from "../components/Guia";
 import { useApp } from "../estado";
-import { etiquetaEstado } from "../logica";
 
 export function Tiendas() {
   const { abrirTienda, ir, mensajeEnlace } = useApp();
@@ -58,8 +58,8 @@ export function Tiendas() {
   return (
     <div className="pantalla">
       <header className="encabezado">
-        <h1>Encuentra tu tienda</h1>
-        <p className="pista">Busca por el nombre de la tienda de tu barrio.</p>
+        <h1>¿Dónde compramos hoy?</h1>
+        <p className="pista">Busca la tienda de tu barrio por su nombre.</p>
       </header>
 
       <form
@@ -86,12 +86,13 @@ export function Tiendas() {
       {buscando && <Cargando texto="Buscando…" />}
 
       {!buscando && resultados && resultados.length === 0 && (
-        <Vacio
+        <EstadoVacio
+          icono="🔎"
           titulo={`No encontramos tiendas con «${q.trim()}»`}
-          detalle="Revisa el nombre o prueba con otra palabra."
+          detalle="Revisa el nombre o prueba con una palabra más corta, como «Rosa» o «Mercado»."
           accion={
             <button className="boton-secundario" onClick={() => { setQ(""); setResultados(null); entrada.current?.focus(); }}>
-              Intentar de nuevo
+              Buscar otra tienda
             </button>
           }
         />
@@ -105,10 +106,9 @@ export function Tiendas() {
                 <span className="fila-principal">
                   <strong>{t.nombre}</strong>
                   <span className="pista">{t.categoria} · {t.direccion}</span>
+                  <EstadoTienda tienda={t} compacto />
                 </span>
-                <span className={t.abierta ? "etiqueta etiqueta-ok" : "etiqueta"}>
-                  {abriendo === t.id ? "…" : etiquetaEstado(t)}
-                </span>
+                <span className="chevron">{abriendo === t.id ? <span className="spinner" aria-hidden /> : "›"}</span>
               </button>
             </li>
           ))}
@@ -121,7 +121,7 @@ export function Tiendas() {
           <button className="fila" onClick={() => elegir(ultima.id)} disabled={abriendo !== null}>
             <span className="fila-principal">
               <strong>{ultima.nombre}</strong>
-              <span className="pista">{ultima.mensaje_horario}</span>
+              <EstadoTienda tienda={ultima} compacto />
             </span>
             <span className="chevron">›</span>
           </button>

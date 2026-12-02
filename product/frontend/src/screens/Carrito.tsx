@@ -2,12 +2,16 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
-import { Cantidad, Cargando, Foto, Mensaje, Vacio } from "../components/Comunes";
+import { Cantidad, Cargando, Foto, Mensaje } from "../components/Comunes";
+import { EstadoVacio, PasosCompra } from "../components/Guia";
 import { useApp } from "../estado";
-import { descuentoLinea, maximoPermitido, pesos } from "../logica";
+import { descuentoLinea, maximoPermitido, pesos, textoOmitidos } from "../logica";
 
 export function CarritoPantalla() {
-  const { tienda, carrito, setCarrito, refrescarCarrito, ir, volver } = useApp();
+  const { tienda, carrito, setCarrito, refrescarCarrito, ir, volver, pantalla } = useApp();
+  // HU-39: al volver a pedir, se informa qué se agregó y qué se omitió (AC-130).
+  const repetido = pantalla.tipo === "carrito" ? pantalla : null;
+  const omitidos = textoOmitidos(repetido?.omitidos ?? []);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
 
@@ -34,19 +38,29 @@ export function CarritoPantalla() {
 
   return (
     <div className="pantalla">
+      {carrito.items.length > 0 && <PasosCompra actual={0} />}
       <header className="encabezado">
         <h1>Tu carrito</h1>
         <p className="pista">{tienda.nombre}</p>
       </header>
 
+      {repetido?.aviso && (
+        <Mensaje tipo={omitidos ? "aviso" : "ok"}>
+          {repetido.aviso}
+          {omitidos && <span className="bloque">No agregamos: {omitidos}.</span>}
+          <span className="bloque pista">Los precios son los de hoy.</span>
+        </Mensaje>
+      )}
+
       {carrito.expirado && <Mensaje tipo="aviso">{carrito.mensaje_expirado}</Mensaje>}
       {error && <Mensaje tipo="error">{error}</Mensaje>}
 
       {carrito.items.length === 0 ? (
-        <Vacio
+        <EstadoVacio
+          icono="🛒"
           titulo="Tu carrito está vacío"
-          detalle="Agrega productos del catálogo para hacer tu pedido."
-          accion={<button className="boton-secundario" onClick={volver}>Ver catálogo</button>}
+          detalle="Explora el catálogo y toca un producto para agregarlo."
+          accion={<button className="boton" onClick={volver}>Ver catálogo</button>}
         />
       ) : (
         <>

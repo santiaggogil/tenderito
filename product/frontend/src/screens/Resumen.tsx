@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Cambio, type Previsualizacion, type Resumen as TResumen } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cargando, Mensaje } from "../components/Comunes";
+import { PasosCompra } from "../components/Guia";
 import { useApp } from "../estado";
 import { descuentoLinea, pesos } from "../logica";
 import { vibrar } from "../telegram";
@@ -89,6 +90,7 @@ export function Resumen() {
 
   return (
     <div className="pantalla">
+      <PasosCompra actual={2} />
       <header className="encabezado">
         <h1>Resumen del pedido</h1>
         <p className="pista">{tienda.nombre}</p>

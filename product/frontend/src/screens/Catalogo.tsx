@@ -2,12 +2,13 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type Categoria, type Producto } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
-import { Cargando, Foto, Mensaje, Precio, Vacio } from "../components/Comunes";
+import { Cargando, Foto, Mensaje, Precio } from "../components/Comunes";
+import { EstadoTienda, EstadoVacio } from "../components/Guia";
 import { useApp } from "../estado";
 import { avisoCierre, pesos } from "../logica";
 
 export function Catalogo() {
-  const { tienda, carrito, ir } = useApp();
+  const { tienda, carrito, ir, reiniciarEn } = useApp();
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [categoria, setCategoria] = useState<number | null>(null);
   const [q, setQ] = useState("");
@@ -46,9 +47,7 @@ export function Catalogo() {
     <div className="pantalla">
       <header className="encabezado">
         <h1>{tienda.nombre}</h1>
-        <p className={tienda.abierta ? "pista estado-ok" : "pista estado-cerrado"}>
-          ● {tienda.mensaje_horario}
-        </p>
+        <EstadoTienda tienda={tienda} />
         {tienda.cerrada_temporalmente ? (
           <Mensaje tipo="aviso">
             {avisoCierre(tienda)}. Puedes ver el catálogo, pero la tienda no recibe pedidos por ahora.
@@ -80,14 +79,26 @@ export function Catalogo() {
 
       {productos && productos.length === 0 && (
         busqueda ? (
-          <Vacio titulo={`Sin resultados para «${busqueda}»`} detalle="Prueba con otro nombre de producto." />
+          <EstadoVacio
+            icono="🔎"
+            titulo={`Sin resultados para «${busqueda}»`}
+            detalle="Prueba con otro nombre o revisa todas las categorías."
+            accion={<button className="boton-secundario" onClick={() => setQ("")}>Ver todo el catálogo</button>}
+          />
         ) : categoria !== null ? (
-          <Vacio
+          <EstadoVacio
+            icono="🧺"
             titulo={`No hay productos en ${nombreCategoria ?? "esta categoría"}`}
+            detalle="La tienda aún no tiene productos aquí. Mira las demás categorías."
             accion={<button className="boton-secundario" onClick={() => setCategoria(null)}>Ver todos los productos</button>}
           />
         ) : (
-          <Vacio titulo="Esta tienda aún no tiene productos" />
+          <EstadoVacio
+            icono="🏪"
+            titulo="Esta tienda aún no tiene productos"
+            detalle="Vuelve pronto o busca otra tienda de tu barrio."
+            accion={<button className="boton-secundario" onClick={() => reiniciarEn({ tipo: "tiendas" })}>Buscar otra tienda</button>}
+          />
         )
       )}
 

@@ -2,7 +2,10 @@ import { BotonAtras } from "./components/BotonesTelegram";
 import { Cargando, Mensaje } from "./components/Comunes";
 import { ProveedorEstado, useApp } from "./estado";
 import { CarritoPantalla } from "./screens/Carrito";
+import { BotonCarrito } from "./components/Guia";
 import { Catalogo } from "./screens/Catalogo";
+import { MisPedidos } from "./screens/MisPedidos";
+import { Pedido } from "./screens/Pedido";
 import { Checkout } from "./screens/Checkout";
 import { Confirmado } from "./screens/Confirmado";
 import { Detalle } from "./screens/Detalle";
@@ -11,7 +14,7 @@ import { Tiendas } from "./screens/Tiendas";
 import { enTelegram } from "./telegram";
 
 function Pantallas() {
-  const { pantalla, puedeVolver, volver, reiniciarEn, aviso, abriendoEnlace } = useApp();
+  const { pantalla, puedeVolver, volver, reiniciarEn, aviso, abriendoEnlace, ir, tienda, carrito } = useApp();
   if (abriendoEnlace) return <div className="pantalla"><Cargando texto="Abriendo la tienda…" /></div>;
   // Desde la confirmación, "atrás" vuelve al catálogo (el pedido ya no se puede reenviar).
   const atras = pantalla.tipo === "confirmado" ? () => reiniciarEn({ tipo: "catalogo" }) : volver;
@@ -25,12 +28,29 @@ function Pantallas() {
     case "checkout": contenido = <Checkout />; break;
     case "resumen": contenido = <Resumen />; break;
     case "confirmado": contenido = <Confirmado pedido={pantalla.pedido} />; break;
+    case "misPedidos": contenido = <MisPedidos />; break;
+    case "pedido": contenido = <Pedido key={pantalla.pedidoId} pedidoId={pantalla.pedidoId} />; break;
   }
+  // AC-122: barra superior con el acceso al carrito (y su contador) y a "Mis pedidos" (AC-125).
+  const conBarra = ["tiendas", "catalogo", "detalle", "misPedidos", "pedido"].includes(pantalla.tipo);
 
   return (
     <>
       {puedeVolver && <BotonAtras onClick={atras} />}
-      {contenido}
+      {conBarra && (
+        <nav className="barra-superior" aria-label="Accesos">
+          <span className="marca"><span className="marca-hoja" aria-hidden>🌿</span> Tenderito</span>
+          <span className="barra-acciones">
+            {pantalla.tipo !== "misPedidos" && (
+              <button className="icono-boton" onClick={() => ir({ tipo: "misPedidos" })} aria-label="Mis pedidos">
+                <span aria-hidden>🧾</span><span className="icono-texto">Pedidos</span>
+              </button>
+            )}
+            {tienda && <BotonCarrito cantidad={carrito?.cantidad_items ?? 0} onClick={() => ir({ tipo: "carrito" })} />}
+          </span>
+        </nav>
+      )}
+      <div key={pantalla.tipo} className="transicion">{contenido}</div>
       {aviso && <div className="toast" role="status">{aviso}</div>}
     </>
   );
