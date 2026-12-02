@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.models.catalogo import MODO_EXISTENCIAS, Producto
 from app.models.tienda import Categoria, Horario, Tienda, ZonaEnvio
 from app.services.catalogo_service import error, limpiar, listar_categorias, obtener_categoria
+from app.services.checklist_service import visible_para_clientes
 from app.services.horario_service import DIAS, estado_atencion
 from app.services.inventario_service import catalogo_tienda, esta_disponible
 from app.services.promociones_service import calcular_promocion, textos_vigentes
@@ -42,16 +43,24 @@ def obtener_tienda(db: Session, tienda_id: int) -> Tienda:
 
 # ------------------------------------------------------------------ RF-014
 
+def _estado(atencion) -> dict:
+    """Estado de atención para la Mini App (AC-119: cierre temporal con motivo y reapertura)."""
+    return {"abierta": atencion.abierta, "mensaje_horario": atencion.mensaje,
+            "cerrada_temporalmente": atencion.cerrada_temporalmente, "motivo_cierre": atencion.motivo_cierre,
+            "reapertura": atencion.reapertura}
+
+
 def buscar_tiendas(db: Session, q: str | None) -> list[dict]:
-    """AC-033 / AC-074: coincidencias por nombre (sin distinguir mayúsculas ni tildes)."""
+    """AC-033 / AC-074: coincidencias por nombre (sin distinguir mayúsculas ni tildes).
+    AC-114: solo tiendas con horario y al menos un producto activo."""
     clave = clave_busqueda(termino_valido(q))
-    tiendas = [t for t in db.query(Tienda).order_by(Tienda.nombre).all() if clave in clave_busqueda(t.nombre)]
+    tiendas = [t for t in db.query(Tienda).order_by(Tienda.nombre).all()
+               if clave in clave_busqueda(t.nombre) and visible_para_clientes(db, t.id)]
     resultado = []
     for t in tiendas[:MAX_TIENDAS]:
-        atencion = estado_atencion(db, t.id)
         resultado.append({
             "id": t.id, "nombre": t.nombre, "direccion": t.direccion, "categoria": t.categoria,
-            "abierta": atencion.abierta, "mensaje_horario": atencion.mensaje,
+            **_estado(estado_atencion(db, t.id)),
         })
     return resultado
 
@@ -66,7 +75,8 @@ def info_tienda(db: Session, tienda_id: int) -> dict:
         "recogida": bool(t.recogida_tienda), "domicilio": bool(t.domicilio),
         "pedido_minimo": int(round(t.pedido_minimo or 0)),
         "zonas": [{"id": z.id, "nombre": z.nombre, "tarifa": int(round(z.tarifa))} for z in zonas],
-        "abierta": atencion.abierta, "mensaje_horario": atencion.mensaje, "proximo_horario": atencion.proximo_horario,
+        **_estado(atencion), "proximo_horario": atencion.proximo_horario,
+        "publicada": visible_para_clientes(db, t.id),  # AC-117: el enlace de una tienda no publicada avisa
         "horarios": [f"{DIAS[h.dia_semana].capitalize()} {h.apertura:%H:%M}-{h.cierre:%H:%M}" for h in horarios],
     }
 

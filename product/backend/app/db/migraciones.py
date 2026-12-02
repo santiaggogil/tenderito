@@ -27,6 +27,9 @@ COLUMNAS: list[tuple[str, str, str]] = [
     ("productos", "nivel_alerta", "VARCHAR"),
     ("usuarios", "rol_activo", "VARCHAR"),
     ("usuarios", "tienda_activa_id", "INTEGER"),
+    ("tiendas", "cierre_temporal", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("tiendas", "cierre_motivo", "VARCHAR"),
+    ("tiendas", "cierre_hasta", "DATE"),
 ]
 
 

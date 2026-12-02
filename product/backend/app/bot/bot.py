@@ -34,7 +34,8 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import catalogo, cliente, entregas, inicio, misdatos, pedidos, personal, promociones, reportes
+from app.bot import (catalogo, cliente, entregas, inicio, misdatos, pedidos, personal, promociones, reportes,
+                     tienda as tienda_bot)
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -53,7 +54,7 @@ from app.core.config import settings
 from app.core.exceptions import mensaje_error
 from app.db.session import SessionLocal
 from app.models.tienda import ZonaEnvio
-from app.services import contexto_service
+from app.services import contexto_service, qr_service
 from app.schemas.tienda import HorarioConfig, ModalidadEntregaConfig, TiendaCreate, ZonaEnvioCreate
 from app.services.tienda_service import (
     configurar_horarios,
@@ -118,6 +119,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.args and context.args[0].lower().startswith(personal.PREFIJO_ENLACE):
         await personal.aceptar_codigo(update, context, context.args[0])  # deep link t.me/<bot>?start=inv_<codigo>
         return ConversationHandler.END
+    if context.args and context.args[0].lower().startswith(qr_service.PREFIJO_TIENDA):
+        tienda_id = qr_service.tienda_del_parametro(context.args[0])  # QR de la tienda (HU-38)
+        return await tienda_bot.abrir_desde_enlace(update, context, tienda_id or 0)
     return await inicio.mostrar_inicio(update, context)
 
 
@@ -225,6 +229,15 @@ async def reg_cancelar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return ConversationHandler.END
 
 
+async def _qr_si_quedo_lista(update: Update, context: ContextTypes.DEFAULT_TYPE, tienda_id: int, lista: bool):
+    """AC-113: al llegar al 100 % se envía el QR de la tienda."""
+    if lista:
+        try:
+            await tienda_bot.enviar_qr(context.bot, update.effective_chat.id, tienda_id)
+        except Exception:  # noqa: BLE001  (el paso ya quedó guardado; el QR sigue en el menú)
+            logger.exception("No se pudo enviar el QR de la tienda %s", tienda_id)
+
+
 # ---------------------------------------------------------------- horarios
 
 async def horarios_inicio(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -277,7 +290,9 @@ async def horarios_recibir(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db.close()
     context.user_data.pop("flujo", None)
     resumen = "\n".join(f"• {DIAS[h['dia_semana']]}: {h['apertura']:%H:%M}-{h['cierre']:%H:%M}" for h in horarios)
-    await update.message.reply_text(f"✅ Horarios guardados:\n{resumen}", reply_markup=_teclado_volver(tienda_id))
+    extra, lista = tienda_bot.avance(context, update.effective_user.id, tienda_id)
+    await update.message.reply_text(f"✅ Horarios guardados:\n{resumen}{extra}", reply_markup=_teclado_volver(tienda_id))
+    await _qr_si_quedo_lista(update, context, tienda_id, lista)
     return ConversationHandler.END
 
 
@@ -367,12 +382,14 @@ async def modalidades_minimo(update: Update, context: ContextTypes.DEFAULT_TYPE)
     context.user_data.pop("flujo", None)
     context.user_data.pop("modalidades", None)
     si_no = lambda v: "Sí" if v else "No"  # noqa: E731
+    extra, lista = tienda_bot.avance(context, update.effective_user.id, tienda_id)
     await update.message.reply_text(
         f"✅ Modalidades guardadas:\n• Recogida en tienda: {si_no(datos['recogida_tienda'])}\n"
         f"• Domicilio: {si_no(datos['domicilio'])}\n"
-        f"• Asignación de domiciliario: {si_no(datos.get('asignacion_domiciliario'))}\n• Pedido mínimo: {minimo:g}",
+        f"• Asignación de domiciliario: {si_no(datos.get('asignacion_domiciliario'))}\n• Pedido mínimo: {minimo:g}{extra}",
         reply_markup=_teclado_volver(tienda_id),
     )
+    await _qr_si_quedo_lista(update, context, tienda_id, lista)
     return ConversationHandler.END
 
 
@@ -427,10 +444,12 @@ async def zonas_recibir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     finally:
         db.close()
     context.user_data.pop("flujo", None)
+    extra, lista = tienda_bot.avance(context, update.effective_user.id, tienda_id)
     await update.message.reply_text(
-        f"✅ Zona «{nombre_guardado}» registrada con tarifa {tarifa_guardada:g}.",
+        f"✅ Zona «{nombre_guardado}» registrada con tarifa {tarifa_guardada:g}.{extra}",
         reply_markup=_teclado([[("➕ Agregar otra zona", f"conf_zonas_{tienda_id}")], [("⬅️ Volver al menú", cb_tienda(tienda_id))]]),
     )
+    await _qr_si_quedo_lista(update, context, tienda_id, lista)
     return ConversationHandler.END
 
 
@@ -462,6 +481,7 @@ def _fallbacks_navegacion() -> list[BaseHandler]:
     return [
         CommandHandler("start", start),
         *inicio.handlers_navegacion(),
+        *tienda_bot.handlers_navegacion(),
         CallbackQueryHandler(mis_tiendas, pattern=f"^{CB_MIS_TIENDAS}$"),
         CallbackQueryHandler(menu_configuracion, pattern=PAT_TIENDA),
         *catalogo.handlers_navegacion(),
@@ -508,6 +528,7 @@ def create_bot_app() -> Application:
             *promociones.crear_conversaciones(application, _fallbacks_navegacion, comunes),
             *misdatos.crear_conversaciones(application, _fallbacks_navegacion, comunes),
             *reportes.crear_conversaciones(application, _fallbacks_navegacion, comunes),
+            *tienda_bot.crear_conversaciones(application, _fallbacks_navegacion, comunes),
         ]
         horarios = ConversationHandler(
             entry_points=[CallbackQueryHandler(horarios_inicio, pattern=PAT_HORARIOS)],

@@ -9,11 +9,13 @@ Mismos patrones que el lote 1:
   * Guardar y mostrar el resultado van separados: si falla la respuesta en Telegram después de
     guardar, el usuario no ve "no se guardó" (causa del defecto de HU-06).
 """
+import logging
 import re
 
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, ContextTypes, ConversationHandler, MessageHandler
 
+from app.bot import tienda as tienda_bot
 from app.bot.comun import (
     CB_MIS_TIENDAS, _FlujoActivo, cb_tienda, foto_en_flujo, ids, parse_entero, pesos, responder, teclado,
     teclado_volver, texto_en_flujo, texto_error, verificar,
@@ -27,6 +29,8 @@ from app.services import catalogo_service as cat_srv
 from app.services import alertas_service, notificaciones_service
 from app.services import inventario_service as inv_srv
 from app.services.tienda_service import obtener_usuario_id
+
+logger = logging.getLogger("app.bot")
 
 # ---------------------------------------------------------------- estados y flujos
 (CAT_NOMBRE, CAT_ORDEN, CAT_CONFIRMAR, CAT_EDIT_VALOR, CAT_EDIT_CONFIRMAR,
@@ -236,14 +240,16 @@ async def categoria_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE
         return ConversationHandler.END
     finally:
         db.close()
+    extra, lista = tienda_bot.avance(context, update.effective_user.id, t)
     await query.edit_message_text(
-        f"✅ Categoría «{nombre}» creada en la posición {orden}.",
+        f"✅ Categoría «{nombre}» creada en la posición {orden}.{extra}",
         reply_markup=teclado([
             [("➕ Agregar otra categoría", f"cat_nueva_{t}")],
             [("📂 Ver categorías", cb_categorias(t))],
             _btn_volver_tienda(t),
         ]),
     )
+    await _qr_si_quedo_lista(update, context, t, lista)
     return ConversationHandler.END
 
 
@@ -552,16 +558,27 @@ async def producto_confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return ConversationHandler.END
     finally:
         db.close()
+    extra, lista = tienda_bot.avance(context, update.effective_user.id, t)
     await query.edit_message_text(
         f"✅ Producto «{nombre}» registrado y activo en el catálogo (modo simplificado: disponible).\n"
-        "Puedes configurar ahora su inventario.",
+        f"Puedes configurar ahora su inventario.{extra}",
         reply_markup=teclado([
             [("📦 Configurar inventario", f"inv_modo_{t}_{pid}")],
             [("➕ Otro producto", f"prod_nuevo_{t}")],
             [("🛒 Productos", cb_productos(t))],
         ]),
     )
+    await _qr_si_quedo_lista(update, context, t, lista)
     return ConversationHandler.END
+
+
+async def _qr_si_quedo_lista(update: Update, context: ContextTypes.DEFAULT_TYPE, t: int, lista: bool):
+    """AC-113: al llegar al 100 % se envía el QR de la tienda."""
+    if lista:
+        try:
+            await tienda_bot.enviar_qr(context.bot, update.effective_chat.id, t)
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudo enviar el QR de la tienda %s", t)
 
 
 async def producto_cancelar(update: Update, context: ContextTypes.DEFAULT_TYPE):

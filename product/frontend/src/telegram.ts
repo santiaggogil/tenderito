@@ -36,6 +36,7 @@ export interface ThemeParams {
 
 interface WebApp {
   initData: string;
+  initDataUnsafe?: { start_param?: string };
   platform: string;
   version: string;
   colorScheme: "light" | "dark";
@@ -75,6 +76,11 @@ export function botonesNativos(): boolean {
 
 export function initData(): string {
   return webApp()?.initData ?? "";
+}
+
+/** Parámetro de inicio de la Mini App (``startapp=tienda_7``), si Telegram lo envía. */
+export function parametroInicio(): string | null {
+  return webApp()?.initDataUnsafe?.start_param ?? null;
 }
 
 const VARIABLES: Array<[keyof ThemeParams, string]> = [

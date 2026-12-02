@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint, Float, CheckConstraint
+from sqlalchemy import Column, Date, Integer, String, ForeignKey, Time, Boolean, DateTime, func, UniqueConstraint, Float, CheckConstraint
 from app.db.session import Base
 
 # Roles por tienda (D-03: un usuario puede tener roles en varias tiendas).
@@ -27,6 +27,10 @@ class Tienda(Base):
     pedido_minimo = Column(Float, default=0.0, nullable=False)
     # D-22: si está habilitada, la tienda asigna domiciliario y él marca Despachado/Entregado.
     asignacion_domiciliario = Column(Boolean, default=False, nullable=False)
+    # HU-40 / BR-033: cierre temporal con motivo y fecha opcional de reapertura (ese día vuelve a abrir).
+    cierre_temporal = Column(Boolean, default=False, nullable=False)
+    cierre_motivo = Column(String, nullable=True)
+    cierre_hasta = Column(Date, nullable=True)
     __table_args__ = (UniqueConstraint('nombre', 'direccion', name='_nombre_direccion_uc'),)
 
 class Horario(Base):

@@ -84,12 +84,12 @@ Errores: `{ "code", "message" }`; algunos agregan datos (`problemas`, `cambios`,
 
 ### GET /api/v1/tiendas?q=
 - **HU**: HU-14 (AC-033, AC-074). Búsqueda por nombre sin distinguir mayúsculas ni tildes.
-- **Salida**: [{ "id", "nombre", "direccion", "categoria", "abierta": bool, "mensaje_horario" }] (lista vacía si no hay coincidencias)
+- **Salida**: [{ "id", "nombre", "direccion", "categoria", "abierta": bool, "mensaje_horario", "cerrada_temporalmente": bool, "motivo_cierre": str|null, "reapertura": str|null }] (lista vacía si no hay coincidencias). AC-114: solo tiendas con horario y al menos un producto activo.
 - **Errores**: 422 BUSQUEDA_INVALIDA (término vacío o solo símbolos, CL-07)
 
 ### GET /api/v1/tiendas/{tienda_id}
 - **HU**: HU-14 (AC-034). Datos para catálogo y checkout.
-- **Salida**: { "id", "nombre", "direccion", "telefono", "categoria", "recogida", "domicilio", "pedido_minimo": int, "zonas": [{ "id", "nombre", "tarifa" }], "abierta", "mensaje_horario", "proximo_horario", "horarios": [str] }
+- **Salida**: { "id", "nombre", "direccion", "telefono", "categoria", "recogida", "domicilio", "pedido_minimo": int, "zonas": [{ "id", "nombre", "tarifa" }], "abierta", "mensaje_horario", "cerrada_temporalmente", "motivo_cierre", "reapertura", "proximo_horario", "horarios": [str], "publicada": bool }. HU-40 / BR-033: con cierre temporal vigente "abierta" es false y "mensaje_horario" trae el motivo y la reapertura. AC-117: "publicada" es false si la tienda aún no aparece en la búsqueda.
 
 ### GET /api/v1/tiendas/{tienda_id}/categorias
 - **HU**: HU-15 (AC-035, AC-075). En orden de despliegue.

@@ -15,7 +15,7 @@ import re
 from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes, ConversationHandler, TypeHandler
 
-from app.bot import cliente
+from app.bot import cliente, tienda as tienda_bot
 from app.bot.comun import permisos_en_tienda, responder, teclado, texto_error
 from app.db.session import SessionLocal
 from app.models.tienda import ADMIN, DOMICILIARIO, EMPLEADO
@@ -112,7 +112,7 @@ async def tutorial(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ================================================================ HU-33: menú por rol
 
-def filas_tienda(tienda_id: int, permisos: set[str]) -> list:
+def filas_tienda(tienda_id: int, permisos: set[str], cerrada: bool = False) -> list:
     """Opciones de gestión de la tienda según los permisos (Administrador: todos)."""
     filas = []
     if "pedidos" in permisos:
@@ -128,16 +128,27 @@ def filas_tienda(tienda_id: int, permisos: set[str]) -> list:
             [("🕒 Horarios", f"conf_horarios_{tienda_id}")],
             [("🚚 Modalidades y pedido mínimo", f"conf_modalidades_{tienda_id}")],
             [("📍 Zonas y tarifas", f"conf_zonas_{tienda_id}")],
+            # HU-38 y HU-40
+            [("📲 QR de mi tienda", f"qr_{tienda_id}"),
+             ("🔓 Reabrir tienda", f"reabrir_{tienda_id}") if cerrada else ("🔒 Cierre temporal", f"cierre_{tienda_id}")],
         ]
     return filas
 
 
-def armar_menu(ctx: Contexto, permisos: set[str], varios_roles: bool) -> tuple[str, InlineKeyboardMarkup]:
-    """Encabezado con el contexto y solo las opciones del rol activo."""
+def armar_menu(ctx: Contexto, permisos: set[str], varios_roles: bool,
+               admin: dict | None = None) -> tuple[str, InlineKeyboardMarkup]:
+    """Encabezado con el contexto y solo las opciones del rol activo.
+
+    ``admin`` (solo Administrador): checklist de configuración (HU-34) y cierre temporal (HU-40)."""
     if ctx.rol in (ADMIN, EMPLEADO):
-        filas = filas_tienda(ctx.tienda_id, permisos)
+        filas = filas_tienda(ctx.tienda_id, permisos, bool(admin and admin["cerrada"]))
         subtitulo = ("¿Qué hacemos hoy en la tienda?" if filas else
                      "Aún no tienes permisos en esta tienda. 👉 Pídele al administrador que te los asigne.")
+        if admin:
+            subtitulo = tienda_bot.texto_checklist(admin["checklist"])
+            if admin["cerrada"]:
+                subtitulo = f"🔒 {admin['mensaje_cierre']}\n\n{subtitulo}"
+            filas += tienda_bot.filas_pendientes(admin["checklist"])
     elif ctx.rol == DOMICILIARIO:
         filas = [[("🛵 Mis entregas", CB_ENT_LISTA)]]
         subtitulo = "Aquí ves los pedidos que te asignen para entregar."
@@ -153,11 +164,16 @@ def armar_menu(ctx: Contexto, permisos: set[str], varios_roles: bool) -> tuple[s
     return f"{ctx.etiqueta}\n{subtitulo}", markup
 
 
-def _datos_menu(db, telegram_id, ctx: Contexto | None = None) -> tuple[str, InlineKeyboardMarkup]:
+def _datos_menu(db, telegram_id, ctx: Contexto | None = None,
+                user_data: dict | None = None) -> tuple[str, InlineKeyboardMarkup]:
     ctx = ctx or contexto_service.contexto_actual(db, telegram_id)
     permisos = permisos_en_tienda(db, telegram_id, ctx.tienda_id) if ctx.tienda_id else set()
     varios = len(contexto_service.roles_activos(db, telegram_id)) > 1
-    return armar_menu(ctx, permisos, varios)
+    admin = None
+    if ctx.rol == ADMIN:
+        admin = tienda_bot.estado_admin(db, ctx.tienda_id)
+        tienda_bot.recordar_checklist(user_data, admin["checklist"])
+    return armar_menu(ctx, permisos, varios, admin)
 
 
 async def mostrar_inicio(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -167,7 +183,7 @@ async def mostrar_inicio(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if contexto_service.es_usuario_nuevo(db, update.effective_user.id):
             nuevo, datos = True, None
         else:
-            nuevo, datos = False, _datos_menu(db, update.effective_user.id)
+            nuevo, datos = False, _datos_menu(db, update.effective_user.id, user_data=context.user_data)
     finally:
         db.close()
     if nuevo:
@@ -187,7 +203,7 @@ async def menu_inicio(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if contexto_service.es_usuario_nuevo(db, update.effective_user.id):
             datos = (BIENVENIDA, teclado_bienvenida())
         else:
-            datos = _datos_menu(db, update.effective_user.id)
+            datos = _datos_menu(db, update.effective_user.id, user_data=context.user_data)
     finally:
         db.close()
     context.user_data["pantalla"] = "inicio"
@@ -202,7 +218,7 @@ async def menu_tienda(update: Update, context: ContextTypes.DEFAULT_TYPE, tienda
         ctx = contexto_service.contexto_en_tienda(db, update.effective_user.id, tienda_id)
         if ctx is not None:
             ctx = contexto_service.elegir_contexto(db, update.effective_user.id, ctx.rol, ctx.tienda_id)
-            datos = _datos_menu(db, update.effective_user.id, ctx)
+            datos = _datos_menu(db, update.effective_user.id, ctx, context.user_data)
     finally:
         db.close()
     if ctx is None:
@@ -247,7 +263,7 @@ async def rol_elegir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db = SessionLocal()
     try:
         ctx = contexto_service.elegir_contexto(db, update.effective_user.id, rol, int(tienda_id))
-        texto, markup = _datos_menu(db, update.effective_user.id, ctx)
+        texto, markup = _datos_menu(db, update.effective_user.id, ctx, context.user_data)
     except Exception as e:  # noqa: BLE001
         await query.edit_message_text(texto_error(e, "cambiar de rol"), reply_markup=teclado([[("🔄 Ver mis roles", CB_ROL_VER)]]))
         return ConversationHandler.END
@@ -263,7 +279,8 @@ async def rol_elegir(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ================================================================ HU-35: ayuda contextual
 
 AYUDA_INICIO = {
-    ADMIN: ("Este es el menú de tu tienda: atiende 🧾 pedidos, organiza 📂 categorías y 🛒 productos, revisa 📦 existencias "
+    ADMIN: ("Arriba ves el avance de tu tienda (📋): toca cada pendiente hasta llegar al 100 %. "
+            "Este es el menú de tu tienda: atiende 🧾 pedidos, organiza 📂 categorías y 🛒 productos, revisa 📦 existencias "
             "y maneja 👥 personal y 🏷 promociones.\nEn 🕒 horarios, 🚚 modalidades y 📍 zonas ajustas cómo vendes. "
             "Con 🔄 Cambiar de rol pasas a otra tienda o a comprar."),
     EMPLEADO: ("Aquí ves solo lo que el administrador te habilitó: pedidos, catálogo o disponibilidad.\n"
@@ -301,6 +318,10 @@ AYUDA = {
                  "También puedes pedir que eliminemos tus datos."),
     "registro": ("Te pido los datos de tu tienda uno por uno: nombre, dirección, teléfono y categoría.\n"
                  "Al final confirmas o cancelas; nada se guarda hasta que confirmes."),
+    "qr": ("Te envío el QR de tu tienda como foto y como archivo PNG para imprimir.\n"
+           "Quien lo escanee abre tu catálogo directo en Tenderito."),
+    "cierre": ("Cierra la tienda por vacaciones o imprevistos: escribe el motivo y, si quieres, la fecha de reapertura.\n"
+               "Los clientes ven el motivo y no pueden pedir; ese día (o cuando la reabras) vuelve a recibir pedidos."),
     "unirse": ("Escribe el código que te compartió el administrador de la tienda.\n"
                "Si venció o ya se usó, pídele uno nuevo."),
 }
@@ -349,6 +370,7 @@ PANTALLA_CALLBACK = [
     ("conf_personal_", "personal"), ("per_", "personal"), ("perm_", "personal"), ("inv_", "personal"),
     ("conf_promos_", "promociones"), ("promo_", "promociones"), ("pr_", "promociones"),
     ("conf_hist_", "reportes"), ("hist_", "reportes"), ("rep_", "reportes"),
+    ("qr_", "qr"), ("cierre_", "cierre"), ("reabrir", "cierre"),
     ("conf_horarios_", "configuracion"), ("conf_modalidades_", "configuracion"), ("conf_zonas_", "configuracion"),
     ("mod_", "configuracion"),
     ("ent_", "entregas"), ("cli_", "mis_pedidos"), ("md_", "misdatos"), ("reg_", "registro"),

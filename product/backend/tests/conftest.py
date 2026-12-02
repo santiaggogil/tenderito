@@ -83,7 +83,7 @@ def bot_env():
     with patch.object(ExtBot, "get_me", fake_get_me), \
          patch.object(ExtBot, "answer_callback_query", AsyncMock(return_value=True)) as answer, \
          patch.object(ExtBot, "edit_message_text", AsyncMock(side_effect=registrar(True))) as edit, \
-         patch.object(ExtBot, "send_message", AsyncMock(side_effect=registrar(None))) as send:
+         patch.object(ExtBot, "send_message", AsyncMock(side_effect=registrar(None))) as send,          patch.object(ExtBot, "send_photo", AsyncMock(return_value=None)) as foto,          patch.object(ExtBot, "send_document", AsyncMock(return_value=None)) as documento:
         app = create_bot_app()
         loop = asyncio.new_event_loop()
         loop.run_until_complete(app.initialize())
@@ -91,7 +91,7 @@ def bot_env():
         def process(payload):
             loop.run_until_complete(app.process_update(Update.de_json(payload, app.bot)))
 
-        yield app, process, {"answer": answer, "edit": edit, "send": send, "log": log}
+        yield app, process, {"answer": answer, "edit": edit, "send": send, "log": log, "foto": foto, "documento": documento}
         loop.run_until_complete(app.shutdown())
         loop.close()
 

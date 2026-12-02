@@ -4,7 +4,7 @@ import { api, ApiError, type Categoria, type Producto } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cargando, Foto, Mensaje, Precio, Vacio } from "../components/Comunes";
 import { useApp } from "../estado";
-import { pesos } from "../logica";
+import { avisoCierre, pesos } from "../logica";
 
 export function Catalogo() {
   const { tienda, carrito, ir } = useApp();
@@ -49,7 +49,13 @@ export function Catalogo() {
         <p className={tienda.abierta ? "pista estado-ok" : "pista estado-cerrado"}>
           ● {tienda.mensaje_horario}
         </p>
-        {!tienda.abierta && <p className="pista">Puedes explorar y armar tu carrito; confirmarás cuando abra.</p>}
+        {tienda.cerrada_temporalmente ? (
+          <Mensaje tipo="aviso">
+            {avisoCierre(tienda)}. Puedes ver el catálogo, pero la tienda no recibe pedidos por ahora.
+          </Mensaje>
+        ) : (
+          !tienda.abierta && <p className="pista">Puedes explorar y armar tu carrito; confirmarás cuando abra.</p>
+        )}
       </header>
 
       <div className="buscador">

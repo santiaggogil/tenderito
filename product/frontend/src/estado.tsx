@@ -1,6 +1,8 @@
 // Estado de la Mini App: pila de pantallas, tienda elegida, carrito y formulario de checkout.
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { api, type Carrito, type Checkout, type PedidoRegistrado, type TiendaInfo } from "./api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { api, ApiError, type Carrito, type Checkout, type PedidoRegistrado, type TiendaInfo } from "./api";
+import { tiendaDelEnlace } from "./logica";
+import { parametroInicio } from "./telegram";
 
 export type Pantalla =
   | { tipo: "tiendas" }
@@ -26,6 +28,10 @@ interface Estado {
   setCheckout: (c: Checkout) => void;
   aviso: string | null;
   avisar: (texto: string) => void;
+  /** HU-38: la Mini App se abrió con el enlace de una tienda y la está cargando. */
+  abriendoEnlace: boolean;
+  /** AC-117: por qué no se pudo abrir la tienda del enlace (se muestra en la búsqueda). */
+  mensajeEnlace: string | null;
 }
 
 const Contexto = createContext<Estado | null>(null);
@@ -36,6 +42,9 @@ export function ProveedorEstado({ children }: { children: React.ReactNode }) {
   const [carrito, setCarrito] = useState<Carrito | null>(null);
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [tiendaEnlace] = useState<number | null>(() => tiendaDelEnlace(window.location.search, parametroInicio()));
+  const [abriendoEnlace, setAbriendoEnlace] = useState(tiendaEnlace !== null);
+  const [mensajeEnlace, setMensajeEnlace] = useState<string | null>(null);
 
   const ir = useCallback((p: Pantalla) => setPila((s) => [...s, p]), []);
   const volver = useCallback(() => setPila((s) => (s.length > 1 ? s.slice(0, -1) : s)), []);
@@ -53,6 +62,30 @@ export function ProveedorEstado({ children }: { children: React.ReactNode }) {
     setCheckout(null);
     localStorage.setItem("ultima_tienda", String(id));
   }, []);
+
+  // AC-116 / AC-117: enlace del QR → directo al catálogo de esa tienda, o a la búsqueda con un mensaje claro.
+  useEffect(() => {
+    if (tiendaEnlace === null) return;
+    let vigente = true;
+    (async () => {
+      try {
+        const info = await api.tienda(tiendaEnlace);
+        if (info.publicada === false) {
+          throw new ApiError(404, "TIENDA_NO_DISPONIBLE", "Esa tienda todavía no está disponible.");
+        }
+        await abrirTienda(tiendaEnlace);
+        if (vigente) setPila([{ tipo: "tiendas" }, { tipo: "catalogo" }]);
+      } catch (e) {
+        const motivo = e instanceof ApiError && e.status === 404 ? "Esa tienda no existe o todavía no está disponible." : "No pudimos abrir la tienda del enlace.";
+        if (vigente) setMensajeEnlace(`${motivo} Busca otra tienda aquí.`);
+      } finally {
+        if (vigente) setAbriendoEnlace(false);
+      }
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, [tiendaEnlace, abrirTienda]);
 
   const refrescarCarrito = useCallback(async () => {
     if (!tienda) return null;
@@ -77,8 +110,11 @@ export function ProveedorEstado({ children }: { children: React.ReactNode }) {
       setCheckout,
       aviso,
       avisar,
+      abriendoEnlace,
+      mensajeEnlace,
     }),
-    [pila, ir, volver, reiniciarEn, tienda, abrirTienda, carrito, refrescarCarrito, checkout, aviso, avisar],
+    [pila, ir, volver, reiniciarEn, tienda, abrirTienda, carrito, refrescarCarrito, checkout, aviso, avisar,
+     abriendoEnlace, mensajeEnlace],
   );
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }

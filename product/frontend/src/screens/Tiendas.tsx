@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Tienda, type TiendaInfo } from "../api";
 import { Cargando, Mensaje, Vacio } from "../components/Comunes";
 import { useApp } from "../estado";
+import { etiquetaEstado } from "../logica";
 
 export function Tiendas() {
-  const { abrirTienda, ir } = useApp();
+  const { abrirTienda, ir, mensajeEnlace } = useApp();
   const [q, setQ] = useState("");
   const [resultados, setResultados] = useState<Tienda[] | null>(null);
   const [buscando, setBuscando] = useState(false);
@@ -80,6 +81,7 @@ export function Tiendas() {
         />
       </form>
 
+      {mensajeEnlace && !resultados && <Mensaje tipo="aviso">{mensajeEnlace}</Mensaje>}
       {error && <Mensaje tipo="error">{error}</Mensaje>}
       {buscando && <Cargando texto="Buscando…" />}
 
@@ -105,7 +107,7 @@ export function Tiendas() {
                   <span className="pista">{t.categoria} · {t.direccion}</span>
                 </span>
                 <span className={t.abierta ? "etiqueta etiqueta-ok" : "etiqueta"}>
-                  {abriendo === t.id ? "…" : t.abierta ? "Abierta" : "Cerrada"}
+                  {abriendo === t.id ? "…" : etiquetaEstado(t)}
                 </span>
               </button>
             </li>

@@ -9,6 +9,10 @@ export interface Tienda {
   categoria: string;
   abierta: boolean;
   mensaje_horario: string;
+  /** HU-40 / AC-119: cierre temporal con motivo y fecha de reapertura (BR-033). */
+  cerrada_temporalmente?: boolean;
+  motivo_cierre?: string | null;
+  reapertura?: string | null;
 }
 
 export interface Zona {
@@ -25,6 +29,8 @@ export interface TiendaInfo extends Tienda {
   zonas: Zona[];
   proximo_horario: string | null;
   horarios: string[];
+  /** AC-114 / AC-117: false si la tienda aún no tiene horario y productos activos. */
+  publicada?: boolean;
 }
 
 export interface Categoria {

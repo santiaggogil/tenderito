@@ -1,5 +1,5 @@
 import { BotonAtras } from "./components/BotonesTelegram";
-import { Mensaje } from "./components/Comunes";
+import { Cargando, Mensaje } from "./components/Comunes";
 import { ProveedorEstado, useApp } from "./estado";
 import { CarritoPantalla } from "./screens/Carrito";
 import { Catalogo } from "./screens/Catalogo";
@@ -11,7 +11,8 @@ import { Tiendas } from "./screens/Tiendas";
 import { enTelegram } from "./telegram";
 
 function Pantallas() {
-  const { pantalla, puedeVolver, volver, reiniciarEn, aviso } = useApp();
+  const { pantalla, puedeVolver, volver, reiniciarEn, aviso, abriendoEnlace } = useApp();
+  if (abriendoEnlace) return <div className="pantalla"><Cargando texto="Abriendo la tienda…" /></div>;
   // Desde la confirmación, "atrás" vuelve al catálogo (el pedido ya no se puede reenviar).
   const atras = pantalla.tipo === "confirmado" ? () => reiniciarEn({ tipo: "catalogo" }) : volver;
 

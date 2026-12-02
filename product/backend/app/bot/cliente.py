@@ -21,8 +21,16 @@ def miniapp_disponible() -> bool:
     return (settings.MINIAPP_URL or "").startswith("https://")
 
 
-def boton_miniapp(texto: str = "🛒 Explorar tiendas") -> InlineKeyboardButton:
-    return InlineKeyboardButton(texto, web_app=WebAppInfo(url=settings.MINIAPP_URL))
+def url_miniapp(tienda_id: int | None = None) -> str:
+    """HU-38 / AC-116: con ``?tienda=<id>`` la Mini App abre directo el catálogo de esa tienda."""
+    base = settings.MINIAPP_URL
+    if tienda_id is None:
+        return base
+    return f"{base}{'&' if '?' in base else '?'}tienda={int(tienda_id)}"
+
+
+def boton_miniapp(texto: str = "🛒 Explorar tiendas", tienda_id: int | None = None) -> InlineKeyboardButton:
+    return InlineKeyboardButton(texto, web_app=WebAppInfo(url=url_miniapp(tienda_id)))
 
 
 async def catalogo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
