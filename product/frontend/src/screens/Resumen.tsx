@@ -30,6 +30,7 @@ export function Resumen() {
       setResumen(v.resumen);
       setCambios(v.cambios);
     } catch (e) {
+      console.error("[resumen] previsualizar falló", e);
       setError(e instanceof ApiError ? e.message : "No se pudo calcular el resumen");
     }
   }, [tienda, checkout]);
@@ -39,7 +40,20 @@ export function Resumen() {
   }, [cargar]);
 
   if (!tienda || !checkout) return null;
-  if (!vista || !resumen) return <div className="pantalla">{error ? <Mensaje tipo="error">{error}</Mensaje> : <Cargando texto="Calculando tu pedido…" />}</div>;
+  if (!vista || !resumen) {
+    return (
+      <div className="pantalla">
+        {error ? (
+          <>
+            <Mensaje tipo="error">{error}</Mensaje>
+            <button className="boton-secundario" onClick={() => cargar()}>Reintentar</button>
+          </>
+        ) : (
+          <Cargando texto="Calculando tu pedido…" />
+        )}
+      </div>
+    );
+  }
 
   async function confirmar() {
     setEnviando(true);

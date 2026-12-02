@@ -28,10 +28,21 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         content={"code": mapping.get(exc.status_code, "HTTP_ERROR"), "message": str(exc.detail)}
     )
 
+def texto_validacion(errores) -> str:
+    """Errores de Pydantic en una frase legible: 'Datos inválidos: zona_id: Input should be a valid integer'."""
+    partes = []
+    for e in errores:
+        campo = ".".join(str(x) for x in e.get("loc", ()) if x not in ("body", "query", "path", "header"))
+        partes.append(f"{campo}: {e.get('msg', 'valor inválido')}" if campo else e.get("msg", "valor inválido"))
+    return "Datos inválidos: " + "; ".join(partes) if partes else "Datos inválidos"
+
+
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"code": "VALIDATION_ERROR", "message": str(exc.errors())}
+        content={"code": "VALIDATION_ERROR", "message": texto_validacion(exc.errors()),
+                 "errores": [{"campo": ".".join(str(x) for x in e.get("loc", ())), "mensaje": e.get("msg")}
+                             for e in exc.errors()]},
     )
 
 def mensaje_error(exc: Exception, por_defecto: str = "Ocurrió un error, intenta de nuevo") -> str:

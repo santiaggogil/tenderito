@@ -169,7 +169,14 @@ export interface PedidoRegistrado {
   requiere_comprobante: boolean;
 }
 
-/** Error de negocio del backend: {"code", "message"} (+ datos extra como `cambios`). */
+/**
+ * Error de una llamada a la API. ``code``:
+ * - el ``code`` del backend ({"code", "message"}) cuando respondió con error HTTP;
+ * - ``SIN_CONEXION``: la petición no llegó o se cortó (fetch falló);
+ * - ``TIEMPO_AGOTADO``: no hubo respuesta a tiempo;
+ * - ``HTTP_<estado>``: error HTTP sin cuerpo JSON (p. ej. 502 del proxy);
+ * - ``RESPUESTA_INVALIDA``: respuesta 2xx que no es JSON o no tiene la forma esperada.
+ */
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -182,31 +189,125 @@ export class ApiError extends Error {
 }
 
 const BASE = "/api/v1";
+export const TIEMPO_MAX_MS = 30_000;
 
-export async function pedir<T>(ruta: string, opciones: RequestInit = {}, fetcher: typeof fetch = fetch): Promise<T> {
-  let respuesta: Response;
-  try {
-    respuesta = await fetcher(BASE + ruta, {
-      ...opciones,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `tma ${initData()}`,
-        ...(opciones.headers ?? {}),
-      },
-    });
-  } catch {
-    throw new ApiError(0, "SIN_CONEXION", "No hay conexión con la tienda. Revisa tu internet e intenta de nuevo.");
+export interface FalloCliente {
+  tipo: string;
+  metodo: string;
+  ruta: string;
+  estado: number | null;
+  detalle: string;
+}
+
+/** Deja el fallo en la consola y lo envía al backend (queda en los logs del servidor). */
+export const diagnostico = {
+  reportar(fallo: FalloCliente): void {
+    console.error("[api]", fallo.tipo, fallo.metodo, fallo.ruta, fallo.estado ?? "", fallo.detalle);
+    if (fallo.ruta.startsWith("/diagnostico")) return;
+    try {
+      void fetch(BASE + "/diagnostico/cliente", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json", Authorization: `tma ${initData()}` },
+        body: JSON.stringify({ ...fallo, detalle: fallo.detalle.slice(0, 1000), agente: navigator.userAgent.slice(0, 300) }),
+      }).catch(() => undefined);
+    } catch {
+      /* sin red ni para reportar: ya quedó en la consola */
+    }
+  },
+};
+
+function describir(e: unknown): string {
+  if (e instanceof Error) return `${e.name}: ${e.message}`;
+  return String(e);
+}
+
+/** Peticiones que se pueden repetir sin efectos: GET y la previsualización del pedido. */
+function esReintentable(metodo: string, ruta: string): boolean {
+  return metodo === "GET" || ruta.endsWith("/pedidos/previsualizar");
+}
+
+const fetchGlobal: typeof fetch = (entrada, opciones) => fetch(entrada, opciones);
+
+export async function pedir<T>(ruta: string, opciones: RequestInit = {}, fetcher: typeof fetch = fetchGlobal): Promise<T> {
+  const metodo = (opciones.method ?? "GET").toUpperCase();
+  const intentos = esReintentable(metodo, ruta) ? 2 : 1;
+  for (let intento = 1; ; intento++) {
+    const control = new AbortController();
+    const temporizador = setTimeout(() => control.abort(), TIEMPO_MAX_MS);
+    let respuesta: Response;
+    let texto: string;
+    try {
+      respuesta = await fetcher(BASE + ruta, {
+        ...opciones,
+        signal: control.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `tma ${initData()}`,
+          ...(opciones.headers ?? {}),
+        },
+      });
+      texto = await respuesta.text();
+    } catch (e) {
+      // Solo aquí es un problema de red: la petición no llegó, se cortó o no respondió a tiempo.
+      const agotado = control.signal.aborted;
+      const tipo = agotado ? "TIEMPO_AGOTADO" : "SIN_CONEXION";
+      diagnostico.reportar({ tipo, metodo, ruta, estado: null, detalle: `${describir(e)} (intento ${intento}/${intentos})` });
+      if (intento < intentos) continue;
+      throw agotado
+        ? new ApiError(0, tipo, "La tienda tardó demasiado en responder. Intenta de nuevo en unos segundos.")
+        : new ApiError(0, tipo, "No hay conexión con la tienda. Revisa tu internet e intenta de nuevo.");
+    } finally {
+      clearTimeout(temporizador);
+    }
+
+    let cuerpo: unknown = undefined;
+    let jsonValido = true;
+    if (texto) {
+      try {
+        cuerpo = JSON.parse(texto);
+      } catch {
+        jsonValido = false;
+      }
+    }
+    const datos = (cuerpo && typeof cuerpo === "object" ? cuerpo : {}) as Record<string, unknown>;
+
+    if (!respuesta.ok) {
+      const message = typeof datos.message === "string" && datos.message.trim() ? datos.message : null;
+      const code = typeof datos.code === "string" ? datos.code : `HTTP_${respuesta.status}`;
+      diagnostico.reportar({ tipo: "HTTP", metodo, ruta, estado: respuesta.status, detalle: message ?? texto.slice(0, 300) });
+      throw new ApiError(
+        respuesta.status, code,
+        message ?? `La tienda respondió con un error (HTTP ${respuesta.status}). Intenta de nuevo en unos segundos.`,
+        datos,
+      );
+    }
+    if (!jsonValido) {
+      diagnostico.reportar({ tipo: "RESPUESTA_INVALIDA", metodo, ruta, estado: respuesta.status, detalle: texto.slice(0, 300) });
+      throw new ApiError(respuesta.status, "RESPUESTA_INVALIDA", "La tienda envió una respuesta inesperada. Intenta de nuevo.");
+    }
+    return cuerpo as T;
   }
-  const cuerpo = await respuesta.json().catch(() => ({}));
-  if (!respuesta.ok) {
-    const code = typeof cuerpo.code === "string" ? cuerpo.code : "ERROR";
-    const message =
-      typeof cuerpo.message === "string" && !cuerpo.message.startsWith("[")
-        ? cuerpo.message
-        : "Ocurrió un error, intenta de nuevo";
-    throw new ApiError(respuesta.status, code, message, cuerpo);
+}
+
+/** Verifica la forma de la previsualización antes de usarla (contrato con el backend). */
+export function validarPrevisualizacion(v: unknown): Previsualizacion {
+  const p = v as Previsualizacion;
+  const r = p?.resumen as Resumen | undefined;
+  const esNumero = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+  const valido =
+    !!p && typeof p === "object" && !!r && Array.isArray(r.items) &&
+    ["subtotal", "descuento", "costo_domicilio", "total"].every((k) => esNumero((r as unknown as Record<string, unknown>)[k])) &&
+    (r.zona === null || (typeof r.zona === "object" && esNumero(r.zona.tarifa))) &&
+    r.items.every((i) => esNumero(i.cantidad) && esNumero(i.precio_unitario) && esNumero(i.descuento) && esNumero(i.subtotal)) &&
+    Array.isArray(p.problemas) && Array.isArray(p.cambios) &&
+    typeof p.puede_confirmar === "boolean" && typeof p.requiere_autorizacion === "boolean";
+  if (!valido) {
+    diagnostico.reportar({ tipo: "RESPUESTA_INVALIDA", metodo: "POST", ruta: "/pedidos/previsualizar", estado: 200,
+                           detalle: JSON.stringify(v).slice(0, 300) });
+    throw new ApiError(200, "RESPUESTA_INVALIDA", "No pudimos leer el resumen del pedido. Intenta de nuevo.");
   }
-  return cuerpo as T;
+  return p;
 }
 
 const json = (cuerpo: unknown): RequestInit => ({ body: JSON.stringify(cuerpo) });
@@ -231,8 +332,10 @@ export const api = {
   quitar: (tiendaId: number, productoId: number) =>
     pedir<Carrito>(`/tiendas/${tiendaId}/carrito/items/${productoId}`, { method: "DELETE" }),
   cliente: () => pedir<DatosCliente>("/cliente"),
-  previsualizar: (tiendaId: number, checkout: Checkout) =>
-    pedir<Previsualizacion>(`/tiendas/${tiendaId}/pedidos/previsualizar`, { method: "POST", ...json(cuerpoCheckout(checkout)) }),
+  previsualizar: async (tiendaId: number, checkout: Checkout) =>
+    validarPrevisualizacion(
+      await pedir<unknown>(`/tiendas/${tiendaId}/pedidos/previsualizar`, { method: "POST", ...json(cuerpoCheckout(checkout)) }),
+    ),
   registrar: (tiendaId: number, checkout: Checkout, resumen: Resumen, aceptaAutorizacion: boolean) =>
     pedir<PedidoRegistrado>(`/tiendas/${tiendaId}/pedidos`, {
       method: "POST",

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { ApiError, cuerpoCheckout, esperadoDe, pedir, type Checkout, type Resumen } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, cuerpoCheckout, diagnostico, esperadoDe, pedir, type Checkout, type Resumen } from "./api";
 import { faltanteMinimo, limitarCantidad, maximoPermitido, modalidadInicial, pesos, validarCheckout } from "./logica";
 
 const checkout: Checkout = {
@@ -65,6 +65,9 @@ const fallo = (p: Promise<unknown>): Promise<ApiError> =>
   p.then(() => { throw new Error("se esperaba un error"); }, (e) => e as ApiError);
 
 describe("cliente HTTP", () => {
+  beforeEach(() => { vi.spyOn(diagnostico, "reportar").mockImplementation(() => undefined); });
+  afterEach(() => vi.restoreAllMocks());
+
   it("envía Authorization: tma <initData>", async () => {
     (globalThis as unknown as { window: unknown }).window = { Telegram: { WebApp: { initData: "query_id=1&hash=abc" } } };
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }));
@@ -81,12 +84,6 @@ describe("cliente HTTP", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 409, code: "PEDIDO_CAMBIOS", message: "Algunos datos cambiaron" });
     expect(error.datos.cambios).toHaveLength(1);
-  });
-
-  it("no muestra listas técnicas de validación como mensaje", async () => {
-    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "VALIDATION_ERROR", message: "[{'loc': ...}]" }), { status: 422 }));
-    const error = await fallo(pedir("/x", {}, fetcher));
-    expect(error.message).toBe("Ocurrió un error, intenta de nuevo");
   });
 
   it("informa la falta de conexión", async () => {

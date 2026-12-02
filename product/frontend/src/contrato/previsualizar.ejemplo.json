@@ -1,0 +1,52 @@
+{
+  "resumen": {
+    "items": [
+      {
+        "producto_id": 1,
+        "nombre": "Arroz",
+        "unidad": "kg",
+        "cantidad": 5,
+        "precio_unitario": 4500,
+        "descuento": 2250,
+        "promocion": "-10%",
+        "subtotal": 22500,
+        "problema": null
+      },
+      {
+        "producto_id": 2,
+        "nombre": "Pan",
+        "unidad": "unidad",
+        "cantidad": 2,
+        "precio_unitario": 500,
+        "descuento": 0,
+        "promocion": null,
+        "subtotal": 1000,
+        "problema": null
+      }
+    ],
+    "subtotal": 23500,
+    "descuento": 2250,
+    "costo_domicilio": 5000,
+    "total": 26250,
+    "modalidad": "DOMICILIO",
+    "medio_pago": "EFECTIVO",
+    "zona": {
+      "id": 1,
+      "nombre": "Norte",
+      "tarifa": 5000
+    }
+  },
+  "problemas": [],
+  "cambios": [],
+  "puede_confirmar": true,
+  "carrito_expirado": false,
+  "requiere_autorizacion": true,
+  "texto_autorizacion": "Autorizo de manera previa, expresa e informada el tratamiento de mis datos personales (nombre, teléfono y dirección) para gestionar y entregar mis pedidos, conforme a la Ley 1581 de 2012 y sus decretos reglamentarios. Mis datos solo serán visibles para la tienda del pedido y el domiciliario asignado mientras la entrega esté activa. Puedo consultar, actualizar o solicitar la supresión de mis datos en cualquier momento desde el bot.",
+  "version_autorizacion": "v1-2026-12",
+  "requiere_comprobante": false,
+  "datos_cliente": {
+    "nombre": "Ana",
+    "telefono": "3001234567",
+    "direccion": "Calle 1 # 2-3"
+  }
+}
