@@ -4,11 +4,12 @@ import { api, ApiError } from "../api";
 import { BotonPrincipal } from "../components/BotonesTelegram";
 import { Cantidad, Cargando, Foto, Mensaje } from "../components/Comunes";
 import { EstadoVacio, PasosCompra } from "../components/Guia";
+import { SugerenciasCarrito } from "../components/SugerenciasCarrito";
 import { useApp } from "../estado";
 import { descuentoLinea, maximoPermitido, pesos, textoOmitidos } from "../logica";
 
 export function CarritoPantalla() {
-  const { tienda, carrito, setCarrito, refrescarCarrito, ir, volver, pantalla } = useApp();
+  const { tienda, carrito, setCarrito, refrescarCarrito, ir, volver, pantalla, avisar } = useApp();
   // HU-39: al volver a pedir, se informa qué se agregó y qué se omitió (AC-130).
   const repetido = pantalla.tipo === "carrito" ? pantalla : null;
   const omitidos = textoOmitidos(repetido?.omitidos ?? []);
@@ -95,6 +96,8 @@ export function CarritoPantalla() {
               </li>
             ))}
           </ul>
+          {/* HU-46: debajo de los productos y antes del subtotal; se monta una vez por apertura del carrito */}
+          <SugerenciasCarrito tiendaId={tienda.id} onCarrito={setCarrito} onAviso={avisar} />
           <div className="totales">
             <div><span>Subtotal</span><span>{pesos(carrito.subtotal)}</span></div>
             {carrito.descuento > 0 && <div><span>Descuentos</span><span>−{pesos(carrito.descuento)}</span></div>}

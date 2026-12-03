@@ -37,6 +37,19 @@ export interface TiendaInfo extends Tienda {
   asistente?: boolean;
 }
 
+/** HU-46: sugerencia del asistente del carrito (docs/SPEC-v1.3-asistente-carrito.md). */
+export interface SugerenciaCarrito {
+  producto_id: number;
+  nombre: string;
+  foto: string;
+  precio: number;
+  precio_anterior: number | null;
+  motivo: "comprado_junto" | "oferta" | "habitual";
+  motivo_texto: string;
+  mensaje: string;
+  fuente: "ia" | "plantilla";
+}
+
 export interface RespuestaAsistente {
   explicacion: string;
   productos: Producto[];
@@ -500,6 +513,8 @@ export const api = {
   pedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}`),
   volverAPedir: (id: number) => pedir<VolverAPedir>(`/pedidos/${id}/volver-a-pedir`, { method: "POST" }),
   cancelarPedido: (id: number) => pedir<PedidoDetalle>(`/pedidos/${id}/cancelar`, { method: "POST" }),
+  sugerenciasCarrito: (tiendaId: number) =>
+    pedir<{ sugerencias: SugerenciaCarrito[] }>(`/miniapp/tiendas/${tiendaId}/carrito/sugerencias`),
   asistente: (tiendaId: number, consulta: string) =>
     pedir<RespuestaAsistente>(`/tiendas/${tiendaId}/asistente`, { method: "POST", ...json({ consulta }) }),
   panel: (tiendaId: number) => pedir<ResumenPanel>(`/panel/tiendas/${tiendaId}`),

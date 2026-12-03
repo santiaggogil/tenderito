@@ -117,6 +117,11 @@ Errores: `{ "code", "message" }`; algunos agregan datos (`problemas`, `cambios`,
 - Un carrito por usuario y tienda; no reserva existencias; se vacía tras 24 h sin modificaciones (evaluado al acceder; `expirado: true` una vez).
 - **Errores**: 409 PRODUCTO_AGOTADO, 409 EXISTENCIAS_INSUFICIENTES, 404 PRODUCTO_NO_ENCONTRADO (incluye productos de otra tienda), 404 ITEM_NO_ENCONTRADO, 422 CANTIDAD_INVALIDA, 404 TIENDA_NO_ENCONTRADA
 
+### Asistente del carrito (HU-46, docs/SPEC-v1.3-asistente-carrito.md)
+- `GET /api/v1/miniapp/tiendas/{tienda_id}/carrito/sugerencias` (initData)
+- **Salida**: { "sugerencias": [{ "producto_id", "nombre", "foto", "precio", "precio_anterior": int|null, "motivo": "comprado_junto"|"oferta"|"habitual", "motivo_texto", "mensaje", "fuente": "ia"|"plantilla" }] } — máximo 3; lista vacía con el carrito vacío o sin candidatos.
+- Solo productos activos, disponibles, de la tienda y fuera del carrito (AC-144). Sin IA, con error o timeout: mismos candidatos con plantilla (AC-146). Usa conteos agregados de pedidos de la tienda; nunca datos de otros clientes (AC-148).
+
 ### POST /api/v1/tiendas/{tienda_id}/pedidos/previsualizar
 - **HU**: HU-19 (AC-041, AC-042, AC-078, AC-080, AC-081, AC-082)
 - **Entrada (checkout)**: { "modalidad": "RECOGIDA"|"DOMICILIO", "zona_id"?, "direccion"?, "nombre"?, "telefono"?, "medio_pago": "EFECTIVO"|"TRANSFERENCIA", "observaciones"? } — los datos omitidos se toman de los guardados.

@@ -181,3 +181,47 @@ async def sugerir_productos(consulta: str, productos: list[dict]) -> dict:
             ids.append(pid)
             vistos.add(pid)
     return {"ids": ids[:MAX_SUGERIDOS], "explicacion": _texto(datos.get("explicacion"), 200)}
+
+# ------------------------------------------------------------------ HU-46: asistente del carrito
+
+MAX_SUGERENCIAS_CARRITO = 3
+MAX_MENSAJE_CARRITO = 90
+
+ESQUEMA_CARRITO = {
+    "type": "OBJECT",
+    "properties": {
+        "sugerencias": {
+            "type": "ARRAY",
+            "items": {"type": "OBJECT", "properties": {"producto_id": {"type": "INTEGER"}, "mensaje": {"type": "STRING"}},
+                      "required": ["producto_id", "mensaje"]},
+        },
+    },
+    "required": ["sugerencias"],
+}
+
+
+async def redactar_sugerencias_carrito(carrito: list[str], candidatos: list[dict]) -> list[dict]:
+    """Hasta 3 {producto_id, mensaje (≤90)} SOLO de candidatos (los demás ids se descartan, BR-034)."""
+    lista = [{"id": c["producto_id"], "nombre": c["nombre"], "precio": c["precio"], "motivo": c["motivo_texto"]}
+             for c in candidatos]
+    instrucciones = (
+        "Eres el tendero de una tienda de barrio en Colombia. El cliente tiene en su carrito: "
+        f"{json.dumps(carrito, ensure_ascii=False)}. Elige hasta {MAX_SUGERENCIAS_CARRITO} productos SOLO de esta lista "
+        "de candidatos y escribe para cada uno un mensaje corto (máximo 90 caracteres), cercano y sin presionar, "
+        "que explique por qué le sirve. No inventes productos, ids ni precios.\n"
+        f"Candidatos: {json.dumps(lista, ensure_ascii=False)}\nResponde solo el JSON."
+    )
+    datos = await _generar([{"text": instrucciones}], ESQUEMA_CARRITO)
+    validos = {c["producto_id"] for c in candidatos}
+    elegidos, vistos = [], set()
+    for s in datos.get("sugerencias") or []:
+        if not isinstance(s, dict):
+            continue
+        pid = s.get("producto_id")
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid not in validos or pid in vistos:
+            continue
+        mensaje = _texto(s.get("mensaje"), MAX_MENSAJE_CARRITO)
+        if mensaje:
+            elegidos.append({"producto_id": pid, "mensaje": mensaje})
+            vistos.add(pid)
+    return elegidos[:MAX_SUGERENCIAS_CARRITO]

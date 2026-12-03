@@ -12,6 +12,7 @@ from app.db.session import get_db
 from app.schemas.pedido import CantidadIn, CheckoutIn, ClienteIn, ItemCarritoIn
 from app.services import (
     carrito_service, exploracion_service, fotos_service, notificaciones_service, pedido_service, seguimiento_service,
+    sugerencias_service,
 )
 from app.services.cliente_service import datos_cliente, guardar_datos, obtener_o_crear_usuario
 
@@ -89,6 +90,13 @@ def put_item(tienda_id: int, producto_id: int, data: CantidadIn,
 @router.delete("/tiendas/{tienda_id}/carrito/items/{producto_id}")
 def delete_item(tienda_id: int, producto_id: int, db: Session = Depends(get_db), usuario=Depends(usuario_actual)):
     return carrito_service.quitar_producto(db, usuario.id, tienda_id, producto_id)
+
+
+@router.get("/miniapp/tiendas/{tienda_id}/carrito/sugerencias")
+async def get_sugerencias_carrito(tienda_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
+                                  usuario=Depends(usuario_actual)):
+    """HU-46: asistente del carrito (datos reales + IA opcional; AC-144 a AC-148)."""
+    return await sugerencias_service.sugerencias(db, tienda_id, usuario.id, user["id"])
 
 
 # ------------------------------------------------------------------ pedido (RF-019)
