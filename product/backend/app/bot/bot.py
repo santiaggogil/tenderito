@@ -34,8 +34,8 @@ from telegram.ext import (
 )
 from telegram.warnings import PTBUserWarning
 
-from app.bot import (catalogo, cliente, entregas, inicio, misdatos, pedidos, personal, promociones, reportes,
-                     tienda as tienda_bot)
+from app.bot import (catalogo, cliente, entregas, inicio, intenciones, misdatos, pedidos, personal, promociones,
+                     reportes, tienda as tienda_bot)
 from app.bot.comun import (  # noqa: F401  (se reexportan para pruebas y compatibilidad)
     CB_MIS_TIENDAS,
     PAT_TIENDA,
@@ -562,6 +562,9 @@ def create_bot_app() -> Application:
         application.add_handler(handler, group=0)
     application.add_handler(inicio.handler_pantalla(), group=-1)  # anota la pantalla para /ayuda (HU-35)
     application.add_handler(UnhandledCallbackQueryHandler(unknown_callback, application, group=0), group=1)
+    # Texto suelto que ningún flujo consumió → respuesta por palabras clave (inicio, pedidos, catálogo, ayuda).
+    for handler, grupo in intenciones.handlers_texto_libre(application):
+        application.add_handler(handler, group=grupo)
     application.add_error_handler(error_handler)
     return application
 

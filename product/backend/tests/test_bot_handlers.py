@@ -18,9 +18,12 @@ def _conv(app, name) -> ConversationHandler:
 
 
 def test_unknown_callback_is_last_group():
+    """Grupo 1: "opción no válida" para callbacks. Grupo 2: texto suelto por palabras clave (intenciones.py)."""
+    from app.bot.intenciones import TextoSinAtender
     app = create_bot_app()
-    assert max(app.handlers) == 1
+    assert max(app.handlers) == 2
     assert [type(h) for h in app.handlers[1]] == [UnhandledCallbackQueryHandler]
+    assert [type(h) for h in app.handlers[2]] == [TextoSinAtender]
 
 
 def test_entry_points_coinciden_con_callback_data():

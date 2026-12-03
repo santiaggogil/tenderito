@@ -109,8 +109,13 @@ async def _error(update: Update, e: Exception, contexto: str, filas):
 async def pedidos_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    context.user_data.pop("flujo", None)
     (t,) = ids(PAT_PEDIDOS, query.data)
+    return await mostrar_pedidos_tienda(update, context, t)
+
+
+async def mostrar_pedidos_tienda(update: Update, context: ContextTypes.DEFAULT_TYPE, t: int):
+    """Pedidos activos de la tienda (desde el botón o desde un mensaje de texto). verificar_acceso en el servicio."""
+    context.user_data.pop("flujo", None)
     db = SessionLocal()
     try:
         uid = obtener_usuario_id(db, update.effective_user.id)
@@ -128,8 +133,8 @@ async def pedidos_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conteo[p["estado_nombre"]] = conteo.get(p["estado_nombre"], 0) + 1
     resumen = " · ".join(f"{k}: {v}" for k, v in conteo.items())
     texto = f"🧾 Pedidos activos\n{resumen}" if lista else "🧾 No hay pedidos activos por ahora."
-    await query.edit_message_text(
-        texto, reply_markup=teclado([*filas, [("🔄 Actualizar", cb_pedidos(t))], [("⬅️ Volver al menú", cb_tienda(t))]]))
+    await responder(
+        update, texto, teclado([*filas, [("🔄 Actualizar", cb_pedidos(t))], [("⬅️ Volver al menú", cb_tienda(t))]]))
     return ConversationHandler.END
 
 
