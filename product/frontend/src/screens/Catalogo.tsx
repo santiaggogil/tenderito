@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type Categoria, type Producto } from "../api";
 import { Asistente } from "../components/Asistente";
 import { BotonPrincipal } from "../components/BotonesTelegram";
-import { Cargando, Foto, Mensaje, Precio } from "../components/Comunes";
+import { Cargando, Foto, Mensaje, Precio, Saludo } from "../components/Comunes";
 import { EstadoTienda, EstadoVacio } from "../components/Guia";
 import { useApp } from "../estado";
 import { avisoCierre, pesos } from "../logica";
@@ -47,6 +47,7 @@ export function Catalogo() {
   return (
     <div className="pantalla">
       <header className="encabezado">
+        <Saludo rol="Cliente" tienda={tienda.nombre} />
         <h1>{tienda.nombre}</h1>
         <EstadoTienda tienda={tienda} />
         {tienda.cerrada_temporalmente ? (

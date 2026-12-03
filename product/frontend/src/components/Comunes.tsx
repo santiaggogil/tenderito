@@ -1,5 +1,21 @@
 import { useState } from "react";
 import { pesos } from "../logica";
+import { nombreUsuario } from "../telegram";
+
+/**
+ * Saludo discreto: "Hola, {nombre} 👋 · {rol} en {tienda}". El nombre viene de Telegram (solo para mostrar);
+ * sin nombre queda "Hola 👋 · {rol}". Si el rol ya incluye la tienda (p. ej. la etiqueta que devuelve el panel:
+ * "🏪 Administrador · Tienda"), no se repite.
+ */
+export function Saludo({ rol, tienda, nombre }: { rol: string; tienda?: string | null; nombre?: string | null }) {
+  const quien = nombre === undefined ? nombreUsuario() : nombre;
+  const enTienda = tienda && !rol.includes(tienda) ? ` en ${tienda}` : "";
+  return (
+    <p className="saludo">
+      {quien ? `Hola, ${quien} 👋` : "Hola 👋"} · {rol}{enTienda}
+    </p>
+  );
+}
 
 export function Cargando({ texto = "Cargando…" }: { texto?: string }) {
   return (

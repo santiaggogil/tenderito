@@ -5,7 +5,7 @@ import { api, ApiError, type AccionPedido, type EstadoPedido, type PedidoPanel, 
 import { BotonAtras } from "../components/BotonesTelegram";
 import { Cargando, Mensaje } from "../components/Comunes";
 import { EstadoTienda, EstadoVacio } from "../components/Guia";
-import { GraficaVentas, HojaConfirmacion, Indicadores, TarjetaTablero, TopProductos } from "../components/Panel";
+import { GraficaVentas, HojaConfirmacion, Indicadores, SaludoPanel, TarjetaTablero, TopProductos } from "../components/Panel";
 import { pesos, tiempoTranscurrido } from "../logica";
 import { vibrar } from "../telegram";
 
@@ -68,7 +68,7 @@ export function PanelTienda({ tiendaId }: { tiendaId: number }) {
     <div className="pantalla panel">
       <header className="panel-cabeza">
         <div>
-          <span className="panel-rol">{datos.rol ?? "Equipo de la tienda"}</span>
+          <SaludoPanel resumen={datos} />
           <h1>{datos.tienda.nombre}</h1>
           <EstadoTienda tienda={datos.tienda} />
         </div>

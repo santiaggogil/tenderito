@@ -36,7 +36,10 @@ export interface ThemeParams {
 
 interface WebApp {
   initData: string;
-  initDataUnsafe?: { start_param?: string };
+  initDataUnsafe?: {
+    start_param?: string;
+    user?: { id: number; first_name: string; last_name?: string; username?: string };
+  };
   platform: string;
   version: string;
   colorScheme: "light" | "dark";
@@ -81,6 +84,16 @@ export function initData(): string {
 /** Parámetro de inicio de la Mini App (``startapp=tienda_7``), si Telegram lo envía. */
 export function parametroInicio(): string | null {
   return webApp()?.initDataUnsafe?.start_param ?? null;
+}
+
+/**
+ * Nombre de pila del usuario que abrió la Mini App (solo para mostrarlo en el saludo).
+ * No sirve para autorizar: el backend valida cada petición con la firma de initData.
+ * null fuera de Telegram o en las pruebas.
+ */
+export function nombreUsuario(): string | null {
+  const nombre = webApp()?.initDataUnsafe?.user?.first_name?.trim();
+  return nombre ? nombre : null;
 }
 
 const VARIABLES: Array<[keyof ThemeParams, string]> = [

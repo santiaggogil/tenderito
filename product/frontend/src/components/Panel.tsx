@@ -1,8 +1,14 @@
 // Componentes de presentación del panel de la tienda (HU-41, HU-42) y la hoja de confirmación.
 // Solo props: se prueban con renderToStaticMarkup.
 import { useState } from "react";
-import type { IndicadoresPanel, TarjetaPedido, VentasPanel } from "../api";
+import type { IndicadoresPanel, ResumenPanel, TarjetaPedido, VentasPanel } from "../api";
+import { Saludo } from "./Comunes";
 import { escalaBarras, esperaLarga, etiquetaDia, pesos, pesosCortos, tiempoTranscurrido } from "../logica";
+
+/** Saludo del modo tienda con el rol que devuelve GET /api/v1/panel/tiendas/{id} (no se deduce en el frontend). */
+export function SaludoPanel({ resumen, nombre }: { resumen: Pick<ResumenPanel, "rol" | "tienda">; nombre?: string | null }) {
+  return <Saludo rol={resumen.rol ?? "Equipo de la tienda"} tienda={resumen.tienda.nombre} nombre={nombre} />;
+}
 
 /** AC-132: indicadores del día en tarjetas. */
 export function Indicadores({ datos }: { datos: IndicadoresPanel }) {

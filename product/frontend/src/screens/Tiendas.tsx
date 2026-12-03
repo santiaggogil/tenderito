@@ -1,7 +1,7 @@
 // RF-014: buscar y seleccionar una tienda (AC-033, AC-034, AC-074).
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Tienda, type TiendaInfo } from "../api";
-import { Cargando, Mensaje } from "../components/Comunes";
+import { Cargando, Mensaje, Saludo } from "../components/Comunes";
 import { EstadoTienda, EstadoVacio } from "../components/Guia";
 import { useApp } from "../estado";
 
@@ -58,6 +58,7 @@ export function Tiendas() {
   return (
     <div className="pantalla">
       <header className="encabezado">
+        <Saludo rol="Cliente" />
         <h1>¿Dónde compramos hoy?</h1>
         <p className="pista">Busca la tienda de tu barrio por su nombre.</p>
       </header>
